@@ -11,6 +11,7 @@ const RED: &str = "1;31";
 pub enum Level {
     Success,
     Info,
+    Timer,
     Warning,
     Failure,
     Locked,
@@ -21,6 +22,7 @@ impl Level {
         match self {
             Self::Success => "✅",
             Self::Info => "ℹ️",
+            Self::Timer => "🕒",
             Self::Warning => "⚠️",
             Self::Failure => "❌",
             Self::Locked => "🔒",
@@ -31,6 +33,7 @@ impl Level {
         match self {
             Self::Success => GREEN,
             Self::Info => CYAN,
+            Self::Timer => CYAN,
             Self::Warning => YELLOW,
             Self::Failure => RED,
             Self::Locked => BRIGHT_CYAN,
@@ -117,6 +120,11 @@ mod tests {
     #[test]
     fn locked_status_uses_a_padlock() {
         assert_eq!(Level::Locked.icon(), "🔒");
+    }
+
+    #[test]
+    fn timer_status_uses_a_clock() {
+        assert_eq!(Level::Timer.icon(), "🕒");
     }
 
     #[test]

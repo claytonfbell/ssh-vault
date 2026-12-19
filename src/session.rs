@@ -176,9 +176,9 @@ pub fn open(p: &Paths, ttl: &str, o: OpenOpts) -> Result<()> {
                 output::status(output::Level::Info, "Each key use asks for confirmation");
             }
             output::status(
-                output::Level::Info,
+                output::Level::Timer,
                 format!(
-                    "🕒 Locks automatically in {}; run `ssh-vault close` to lock now",
+                    "Locks automatically in {}; run `ssh-vault close` to lock now",
                     fmt_duration(ttl_secs)
                 ),
             );

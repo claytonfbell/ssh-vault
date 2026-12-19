@@ -8,6 +8,10 @@ All notable changes to this project are documented here.
 
 - Add release and license badges to the README.
 
+### Changed
+
+- Remove the redundant information emoji from the automatic-lock timer message while keeping its clock.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
