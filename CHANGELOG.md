@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Added
 
 - Add `ssh-vault migrate-back` to preview and restore vault contents, verify the copy, and require
