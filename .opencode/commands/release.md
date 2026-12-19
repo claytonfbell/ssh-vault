@@ -8,7 +8,7 @@ Optional arguments: `$ARGUMENTS`. A version such as `0.2.0` may be supplied as a
 
 Read-only context gathered when the command is invoked:
 
-- Package version: !`awk '/^\[package\]$/{p=1;next} /^\[/{p=0} p && $1=="version"{gsub(/"/,"",$3);print $3;exit}' Cargo.toml`
+- Package version: !`grep '^version = "' Cargo.toml | head -n 1 | cut -d '"' -f 2`
 - Current branch: !`git branch --show-current`
 - Working tree: !`git status --short`
 - Origin configured: !`git remote get-url origin >/dev/null 2>&1 && printf 'yes\n' || printf 'no\n'`
