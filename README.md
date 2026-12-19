@@ -1,5 +1,8 @@
 # ssh-vault
 
+[![Release](https://img.shields.io/github/v/release/claytonfbell/ssh-vault)](https://github.com/claytonfbell/ssh-vault/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Keep `~/.ssh` (keys, config, known_hosts) inside an AES-256 encrypted disk image that is **closed by default**.
 
 ```bash

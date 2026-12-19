@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Add release and license badges to the README.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
