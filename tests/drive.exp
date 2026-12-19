@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+# Usage: drive.exp <command> [args...]   (answers any password prompt with $E2E_PW)
+set timeout 60
+spawn {*}$argv
+expect {
+  -re {[Pp]assword|passphrase|Passphrase} { send "$env(E2E_PW)\r"; exp_continue }
+  eof
+}
+catch wait result
+exit [lindex $result 3]
