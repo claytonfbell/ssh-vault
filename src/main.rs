@@ -70,7 +70,21 @@ enum Cmd {
     Watchdog,
 }
 
+/// Descriptors inherited from the caller (e.g. a pipe from `out=$(ssh-vault open)`) must not leak into
+/// the long-lived watchdog/agent, or the caller would wait for them until the vault expires.
+fn mark_inherited_fds_cloexec() {
+    for fd in 3..1024 {
+        unsafe {
+            let fl = libc::fcntl(fd, libc::F_GETFD);
+            if fl >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, fl | libc::FD_CLOEXEC);
+            }
+        }
+    }
+}
+
 fn main() {
+    mark_inherited_fds_cloexec();
     if std::env::var_os("SSH_VAULT_ASKPASS_MODE").is_some() {
         std::process::exit(askpass::run());
     }

@@ -8,6 +8,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HDIUTIL: &str = "/usr/bin/hdiutil";
+pub const DISKUTIL: &str = "/usr/sbin/diskutil";
 pub const SSH_AGENT: &str = "/usr/bin/ssh-agent";
 pub const SSH_ADD: &str = "/usr/bin/ssh-add";
 pub const SSH_KEYGEN: &str = "/usr/bin/ssh-keygen";

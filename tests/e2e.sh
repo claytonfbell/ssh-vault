@@ -44,14 +44,19 @@ check "doctor flags plaintext copy" bash -c "'$BIN' doctor | grep -q 'plaintext 
 
 echo "== migrate"
 check "dry-run changes nothing" bash -c "'$BIN' migrate --dry-run && test ! -e '$HOME/.ssh-vault/vault.sparsebundle'"
-check "migrate succeeds" run_pty "$BIN" migrate --default-key id_plain
+MOUT=$(run_pty "$BIN" migrate --default-key id_plain 2>&1); MRC=$?
+check "migrate succeeds" test $MRC -eq 0
+check "no deprecation warning from migrate" bash -c '! printf "%s" "$1" | grep -qi deprecated' _ "$MOUT"
 check "original kept as backup" bash -c "ls -d '$HOME'/.ssh.pre-vault-* >/dev/null"
 check "~/.ssh is empty when closed" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
 check "closed: no key visible" not test -e "$HOME/.ssh/id_plain"
 check "closed: no socket" not test -e "$HOME/.ssh-vault/agent.sock"
 
 echo "== open (mount only, the default)"
-check "open succeeds" run_pty "$BIN" open --ttl 60s
+OOUT=$(run_pty "$BIN" open --ttl 60s 2>&1); ORC=$?
+check "open succeeds" test $ORC -eq 0
+check "no deprecation warning from open" bash -c '! printf "%s" "$1" | grep -qi deprecated' _ "$OOUT"
+check "password is not echoed by open" bash -c '! printf "%s" "$1" | grep -q "$2"' _ "$OOUT" "$PW"
 check "vault mounted at ~/.ssh: key visible" test -f "$HOME/.ssh/id_plain"
 check "mode preserved" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 600"
 check "no agent started" not test -e "$HOME/.ssh-vault/agent.sock"
@@ -76,7 +81,10 @@ sleep 1
 check "--graceful refuses while busy" not "$BIN" close --graceful
 check "...and keeps the timer + state (still protected)" test -f "$HOME/.ssh-vault/state.json"
 check "...and the vault is still mounted" test -f "$HOME/.ssh/id_plain"
-check "default close forces it shut" "$BIN" close
+COUT=$("$BIN" close 2>&1); CRC=$?
+check "default close forces it shut" test $CRC -eq 0
+check "close names what was holding it" bash -c 'printf "%s" "$1" | grep -q "in use by"' _ "$COUT"
+check "no deprecation warning from close" bash -c '! printf "%s" "$1" | grep -qi deprecated' _ "$COUT"
 check "~/.ssh is empty again" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
 check "state cleared" not test -e "$HOME/.ssh-vault/state.json"
 kill $SLEEPER 2>/dev/null

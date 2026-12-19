@@ -90,7 +90,9 @@ Do not reinstall or move the binary while a vault session is open (agent mode ca
   that is not reachable (other users, other sessions with their own agent socket).
 * `close` forcing the unmount can interrupt a program that is mid-write inside the vault (rare: config/known_hosts updates).
 * A same-user process can still replace this binary or your shell profile; this is not a defense against root or a fully compromised account.
-* `hdiutil` prints a deprecation warning pointing at `diskutil image`; it still works on current macOS.
+* Mounting and unmounting use `diskutil image attach` / `diskutil eject` (Apple deprecated the `hdiutil` equivalents).
+  Creating the sparse-bundle image (`init`/`migrate`, one time) still uses `hdiutil create` because `diskutil image create`
+  cannot make sparse bundles; its deprecation notice is hidden.
 
 ## Development
 

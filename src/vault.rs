@@ -83,7 +83,9 @@ pub fn create(p: &Paths, size_mb: u64) -> Result<()> {
     } else {
         "-stdinpass"
     };
-    let status = command(HDIUTIL, p)
+    // `diskutil image create` cannot make sparse bundles, so this one-time step still uses hdiutil;
+    // its "deprecated" notice is dropped so it does not alarm you.
+    let out = command(HDIUTIL, p)
         .args(["create", "-type", "SPARSEBUNDLE", "-fs", "APFS"])
         .args(["-encryption", "AES-256", "-volname", "ssh-vault"])
         .arg("-size")
@@ -92,26 +94,32 @@ pub fn create(p: &Paths, size_mb: u64) -> Result<()> {
         .arg(&p.image)
         .stdin(Stdio::inherit())
         .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .status()
+        .stderr(Stdio::piped())
+        .output()
         .context("failed to run hdiutil create")?;
-    if !status.success() {
+    for l in String::from_utf8_lossy(&out.stderr).lines() {
+        if !l.contains("is deprecated") {
+            eprintln!("{l}");
+        }
+    }
+    if !out.status.success() {
         bail!("hdiutil create failed");
     }
     Ok(())
 }
 
 pub fn attach(p: &Paths, mountpoint: &Path) -> Result<()> {
-    let status = command(HDIUTIL, p)
-        .args(["attach", "-stdinpass", "-owners", "on", "-nobrowse"])
-        .arg("-mountpoint")
+    let status = command(DISKUTIL, p)
+        .args(["image", "--stdinpassphrase", "attach", "--nobrowse"])
+        .arg("--mountPoint")
         .arg(mountpoint)
+        .args(["--mountOptions", "owners"])
         .arg(&p.image)
         .stdin(Stdio::inherit())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .status()
-        .context("failed to run hdiutil attach")?;
+        .context("failed to run diskutil image attach")?;
     if !status.success() {
         bail!("could not unlock and mount the vault");
     }
@@ -119,17 +127,20 @@ pub fn attach(p: &Paths, mountpoint: &Path) -> Result<()> {
 }
 
 pub fn detach(p: &Paths, target: &str, force: bool) -> Result<()> {
-    let mut c = command(HDIUTIL, p);
-    c.arg("detach").arg(target);
+    let mut c = command(DISKUTIL, p);
+    c.arg("eject");
     if force {
-        c.arg("-force");
+        c.arg("force");
     }
-    let out = c.output().context("failed to run hdiutil detach")?;
+    c.arg(target);
+    let out = c.output().context("failed to run diskutil eject")?;
     if !out.status.success() {
-        bail!(
-            "hdiutil detach failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+        let msg = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
+        bail!("could not unmount: {}", msg.trim().lines().take(3).collect::<Vec<_>>().join("; "));
     }
     Ok(())
 }
