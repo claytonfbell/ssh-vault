@@ -155,3 +155,7 @@ cargo build && ./tests/e2e.sh  # Uses a throwaway HOME; needs /usr/bin/expect
 ```
 
 Debug builds only honor `SSH_VAULT_TEST_ASKPASS` (allow/deny) and `SSH_VAULT_ALLOW_NO_TTY`; release builds ignore both.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

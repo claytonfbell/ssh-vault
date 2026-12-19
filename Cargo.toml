@@ -3,6 +3,7 @@ name = "ssh-vault"
 version = "0.1.0"
 edition = "2021"
 description = "Keep ~/.ssh in an encrypted disk image that is only open for a short, explicit window"
+license = "MIT"
 
 [dependencies]
 anyhow = "1"

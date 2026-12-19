@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+## [Unreleased]
+
+### Added
+
+- Add `ssh-vault migrate-back` to preview and restore vault contents, verify the copy, and require
+  typed confirmation before removing the encrypted bundle (`--yes` skips only that confirmation).
+- Add end-to-end coverage for restore safety checks, verification, confirmation, and cleanup.
+
+### Changed
+
+- Add styled CLI help and status output, including lock/unlock indicators and a clock for the timer.
+- Refresh the README with clearer command and workflow documentation and Bash-highlighted examples.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+
+- Add a closed-by-default, AES-256 sparse-bundle vault for `~/.ssh`, with timed open/close and a
+  watchdog.
+- Add `doctor`, `init`, and `migrate` commands, plus setup and installation guidance.
+- Add an optional confirm-per-use SSH agent with key selection and macOS Keychain support.
+- Add status and shell-environment commands and a throwaway-`HOME` end-to-end test suite.
+
+### Changed
+
+- Make `open` mount-only by default; starting the dedicated agent is opt-in.
+- Make `close` evict vault keys from reachable agents and force an unmount when busy by default;
+  `--graceful` opts out of forcing.
+- Use `diskutil image attach` and `diskutil eject` for mounting and unmounting.
+
+### Fixed
+
+- Preserve changes made inside the mounted vault across close/open cycles.
+- Prevent inherited file descriptors from keeping watchdog and agent processes attached to callers.
