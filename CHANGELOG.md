@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Refuse to run `init`, `migrate`, `migrate-back`, `open` and `status` while `~/.ssh-vault`, its
+  state/config/socket files, `~/.ssh`, or private keys in `~/.ssh` are accessible by group or others.
+  On a terminal the error offers to fix them (`chmod go-rwx`) and always prints the equivalent command;
+  `close`, `env`, `doctor` and the watchdog are never blocked.
+- `ssh-vault doctor` reports non-compliant permissions as failures and shows the fix command.
+
 ## [0.2.1] - 2026-12-19
 
 ### Added

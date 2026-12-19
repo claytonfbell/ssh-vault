@@ -55,7 +55,7 @@ default.
 
 | Command                            | Purpose                                                     |
 |------------------------------------|-------------------------------------------------------------|
-| `ssh-vault doctor`                 | Audit agents, SSH config, plaintext copies, and key safety. |
+| `ssh-vault doctor`                 | Audit permissions, agents, SSH config, plaintext copies, and key safety. |
 | `ssh-vault migrate --dry-run`      | Preview migration of `~/.ssh`.                              |
 | `ssh-vault migrate`                | Copy and verify `~/.ssh`; keep the original as backup.      |
 | `ssh-vault migrate-back --dry-run` | Preview restoring the vault to `~/.ssh`.                    |
@@ -68,6 +68,13 @@ default.
 | `ssh-vault env`                    | Print the agent-mode `SSH_AUTH_SOCK` export.                |
 
 `--ttl` accepts values such as `90s`, `10m`, and `1h` (from 10 seconds to 8 hours).
+
+### Permission check
+
+`init`, `migrate`, `migrate-back`, `open`, and `status` refuse to run if `~/.ssh-vault`, its
+`state.json`, `config.json`, or `agent.sock`, `~/.ssh`, or a private key in `~/.ssh` is accessible by
+group or others. In a terminal you are offered an automatic fix; otherwise run the printed command
+yourself, for example `chmod go-rwx ~/.ssh ~/.ssh/id_ed25519`. `close`, `env`, and `doctor` always run.
 
 ## Install
 

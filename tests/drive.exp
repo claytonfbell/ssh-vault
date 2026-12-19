@@ -8,6 +8,10 @@ expect {
     if {[info exists env(E2E_CONFIRM)]} { send "$env(E2E_CONFIRM)\r" } else { send "yes\r" }
     exp_continue
   }
+  -re {Fix these permissions now} {
+    if {[info exists env(E2E_FIX)]} { send "$env(E2E_FIX)\r" } else { send "y\r" }
+    exp_continue
+  }
   eof
 }
 catch wait result

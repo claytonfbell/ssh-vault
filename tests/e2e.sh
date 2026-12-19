@@ -37,12 +37,35 @@ printf 'example ssh-ed25519 AAAA\n' > "$HOME/.ssh/known_hosts"
 printf 'Finder metadata\n' > "$HOME/.ssh/.DS_Store"
 ln -s /nonexistent/target "$HOME/.ssh/id_link"
 cp "$HOME/.ssh/id_plain" "$HOME/id_rsa"
+chmod 755 "$HOME/.ssh"
 
 echo "== doctor (before)"
+check "doctor flags loose permissions" bash -c "'$BIN' doctor | grep -q 'accessible by group/others'"
+check "doctor exits non-zero on loose permissions" not "$BIN" doctor
 "$BIN" doctor | grep -E 'UseKeychain|NO passphrase|plaintext|symlink' 
 check "doctor flags UseKeychain" bash -c "'$BIN' doctor | grep -q UseKeychain"
 check "doctor flags no-passphrase key" bash -c "'$BIN' doctor | grep -q 'NO passphrase'"
 check "doctor flags plaintext copy" bash -c "'$BIN' doctor | grep -q 'plaintext key material'"
+
+echo "== permission gate"
+chmod 644 "$HOME/.ssh/id_plain"
+check "doctor flags a loose private key" bash -c "'$BIN' doctor | grep -q 'id_plain has mode 0644'"
+GATE_OUT=$("$BIN" migrate --dry-run 2>&1 </dev/null); GATE_RC=$?
+check "migrate is blocked by loose permissions" test $GATE_RC -ne 0
+check "block names the problem" bash -c 'printf "%s" "$1" | grep -q "will not run until"' _ "$GATE_OUT"
+check "block shows the manual fix command" bash -c 'printf "%s" "$1" | grep -q "chmod go-rwx"' _ "$GATE_OUT"
+check "status is blocked too" not bash -c "'$BIN' status </dev/null"
+check "blocked run changed nothing" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 644"
+check "env is not blocked" bash -c "'$BIN' env </dev/null"
+check "close is not blocked" bash -c "! '$BIN' close </dev/null 2>&1 | grep -q 'will not run until'"
+E2E_FIX=n run_pty "$BIN" status >/dev/null 2>&1; DECLINE_RC=$?
+check "declining the fix still blocks" test $DECLINE_RC -ne 0
+check "declining leaves modes unchanged" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 644 && test \"\$(stat -f %Lp '$HOME/.ssh')\" = 755"
+run_pty "$BIN" status >/dev/null 2>&1; FIX_RC=$?
+check "accepting the fix lets the command run" test $FIX_RC -eq 0
+check "fix tightened the key" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 600"
+check "fix tightened ~/.ssh" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh')\" = 700"
+check "doctor reports compliant permissions" bash -c "'$BIN' doctor | grep -q 'permissions on .* are compliant'"
 
 echo "== migrate"
 check "dry-run changes nothing" bash -c "'$BIN' migrate --dry-run && test ! -e '$HOME/.ssh-vault/vault.sparsebundle'"
@@ -116,6 +139,7 @@ echo "== dedicated agent mode (--agent): confirm-per-use"
 printf '{"keychain": false}' > "$HOME/.ssh-vault/config.json"
 check "open --agent succeeds" run_pty "$BIN" open --ttl 60s --agent --key id_plain
 check "agent socket live" test -S "$HOME/.ssh-vault/agent.sock"
+check "agent socket and mounted vault pass the permission gate" bash -c "'$BIN' status </dev/null"
 check "agent holds key" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -q test-plain"
 echo test > "$HOME/msg.txt"
 check "agent can sign (confirm allowed)" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-keygen -Y sign -U -f '$HOME/.ssh/id_plain.pub' -n t '$HOME/msg.txt'"
@@ -166,12 +190,15 @@ rm "$HOME/.ssh/existing-file"
 chmod 500 "$HOME/.ssh"
 
 chmod 755 "$HOME/.ssh-vault"
+GATE_BACK_OUT=$(E2E_FIX=n run_pty "$BIN" migrate-back --dry-run 2>&1); GATE_BACK_RC=$?
+check "migrate-back is blocked by a loose ssh-vault directory" test $GATE_BACK_RC -ne 0
+check "blocked migrate-back leaves the directory mode alone" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh-vault')\" = 755"
+chmod 700 "$HOME/.ssh-vault"
 DRYOUT=$(run_pty "$BIN" migrate-back --dry-run 2>&1); DRYRC=$?
 check "migrate-back dry-run succeeds" test $DRYRC -eq 0
 check "dry-run keeps the vault" test -d "$HOME/.ssh-vault/vault.sparsebundle"
 check "dry-run leaves ~/.ssh empty" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
-check "dry-run preserves ssh-vault directory mode" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh-vault')\" = 755"
-chmod 700 "$HOME/.ssh-vault"
+check "dry-run preserves ssh-vault directory mode" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh-vault')\" = 700"
 
 printf '{"keychain": false}' > "$HOME/.ssh-vault/config.json"
 CANCELOUT=$(E2E_CONFIRM=no run_pty "$BIN" migrate-back 2>&1); CANCELRC=$?

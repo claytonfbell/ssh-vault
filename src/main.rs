@@ -2,6 +2,7 @@ mod agent;
 mod askpass;
 mod doctor;
 mod output;
+mod permissions;
 mod session;
 mod setup;
 mod state;
@@ -119,6 +120,9 @@ fn main() {
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let p = Paths::new()?;
+    if !matches!(cli.cmd, Cmd::Doctor | Cmd::Close { .. } | Cmd::Env | Cmd::Watchdog) {
+        permissions::enforce(&p)?;
+    }
     match cli.cmd {
         Cmd::Doctor => doctor::run(&p),
         Cmd::Init { default_keys } => setup::init(&p, default_keys),

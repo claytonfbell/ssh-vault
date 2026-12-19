@@ -1,5 +1,5 @@
 use crate::util::*;
-use crate::{output, state, vault};
+use crate::{output, permissions, state, vault};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -38,6 +38,21 @@ fn has_no_passphrase(p: &Paths, key: &Path) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+fn check_permissions(p: &Paths, r: &mut Report) {
+    let v = permissions::scan(p);
+    if v.is_empty() {
+        r.ok("permissions on ~/.ssh-vault, ~/.ssh and private keys are compliant");
+        return;
+    }
+    for x in &v {
+        r.fail(x.describe());
+    }
+    r.info(format!(
+        "ssh-vault refuses to run until fixed; fix with `{}` or run any ssh-vault command from a terminal to be offered a fix",
+        permissions::fix_command(&v)
+    ));
 }
 
 fn check_agents(p: &Paths, r: &mut Report) {
@@ -195,6 +210,7 @@ pub fn run(p: &Paths) -> Result<()> {
         });
     }
 
+    check_permissions(p, &mut r);
     check_agents(p, &mut r);
     check_config(p, &mut r);
     check_keys(p, &mut r);
