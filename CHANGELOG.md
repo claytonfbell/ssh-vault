@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
+### Changed
+
+- Replace the info and warning icons with double-width emoji (🔵, 🟡) so status lines align with the other icons.
+- Capitalize status labels and values, `doctor` messages, and error messages consistently, and print errors as `❌ Error:`.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
