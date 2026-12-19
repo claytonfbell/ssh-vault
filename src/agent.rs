@@ -46,20 +46,32 @@ pub fn start(p: &Paths, ttl_secs: u64) -> Result<u32> {
     bail!("ssh-agent did not create its socket")
 }
 
-pub fn add_key(p: &Paths, key: &std::path::Path, ttl_secs: u64) -> Result<()> {
+/// Loads all keys in one ssh-add call so a shared passphrase is asked for once.
+/// Returns true if every key loaded; ssh-add keeps going after a failed key.
+pub fn add_keys(p: &Paths, keys: &[std::path::PathBuf], ttl_secs: u64) -> Result<bool> {
     let status = command(SSH_ADD, p)
         .env("SSH_AUTH_SOCK", &p.sock)
         .arg("-c")
         .arg("-t")
         .arg(ttl_secs.to_string())
-        .arg(key)
+        .args(keys)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .status()
         .context("failed to run ssh-add")?;
-    if !status.success() {
-        bail!("ssh-add failed for {}", key.display());
+    Ok(status.success())
+}
+
+pub fn loaded_comments(p: &Paths) -> Vec<String> {
+    let Ok(o) = command(SSH_ADD, p).env("SSH_AUTH_SOCK", &p.sock).arg("-l").output() else {
+        return vec![];
+    };
+    if !o.status.success() {
+        return vec![];
     }
-    Ok(())
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .map(|l| l.split_whitespace().nth(2).unwrap_or("?").to_string())
+        .collect()
 }

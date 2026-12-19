@@ -158,6 +158,30 @@ pub fn detach_session(c: &mut Command) {
     }
 }
 
+pub fn looks_like_private_key(path: &Path) -> bool {
+    use std::io::Read;
+    let mut buf = [0u8; 64];
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let n = f.read(&mut buf).unwrap_or(0);
+    let s = String::from_utf8_lossy(&buf[..n]);
+    s.starts_with("-----BEGIN") && s.contains("PRIVATE KEY") || s.starts_with("openssh-key-v1")
+}
+
+pub fn discover_keys(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| std::fs::metadata(e.path()).map(|m| m.is_file()).unwrap_or(false))
+                .filter(|e| looks_like_private_key(&e.path()))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| !n.starts_with('.') && !n.ends_with(".pub"))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
 pub fn is_empty_dir(p: &Path) -> Result<bool> {
     Ok(std::fs::read_dir(p)?.next().is_none())
 }

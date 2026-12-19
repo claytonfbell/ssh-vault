@@ -2,7 +2,6 @@ use crate::util::*;
 use crate::{state, vault};
 use anyhow::Result;
 use std::collections::BTreeSet;
-use std::io::Read;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -28,20 +27,6 @@ impl Report {
         self.fail += 1;
         println!("[FAIL] {}", m.as_ref());
     }
-}
-
-fn head(path: &Path, n: usize) -> Vec<u8> {
-    let mut buf = vec![0u8; n];
-    let Ok(mut f) = std::fs::File::open(path) else { return vec![] };
-    let got = f.read(&mut buf).unwrap_or(0);
-    buf.truncate(got);
-    buf
-}
-
-fn looks_like_private_key(path: &Path) -> bool {
-    let h = head(path, 64);
-    let s = String::from_utf8_lossy(&h);
-    s.starts_with("-----BEGIN") && s.contains("PRIVATE KEY") || s.starts_with("openssh-key-v1")
 }
 
 fn has_no_passphrase(p: &Paths, key: &Path) -> bool {

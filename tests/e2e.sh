@@ -85,6 +85,17 @@ check "open with encrypted key" run_pty "$BIN" open --ttl 30s --key id_enc
 check "agent holds encrypted key" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -q test-enc"
 "$BIN" close >/dev/null 2>&1
 
+echo "== open with no key names loads every key"
+check "--all loads both keys" run_pty "$BIN" open --ttl 30s --all
+check "agent holds 2 identities" bash -c "test \"\$(SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | wc -l)\" -eq 2"
+check "dangling symlink and .pub files not treated as keys" bash -c "! SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -qi 'id_link'"
+"$BIN" close >/dev/null 2>&1
+rm -f "$HOME/.ssh-vault/config.json"
+check "bare open (no config) loads both keys" run_pty "$BIN" open --ttl 30s
+check "agent holds 2 identities again" bash -c "test \"\$(SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | wc -l)\" -eq 2"
+check "--all conflicts with --key" not "$BIN" open --all --key id_plain
+"$BIN" close >/dev/null 2>&1
+
 echo
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" -eq 0 ]

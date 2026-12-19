@@ -25,13 +25,20 @@ ssh-vault doctor                 read-only audit (agents holding keys, UseKeycha
 ssh-vault migrate --dry-run      show what would move
 ssh-vault migrate                copy ~/.ssh into a new vault, verify (sha256, mode, symlinks), set the original aside
 ssh-vault init                   create an empty vault instead (fresh setup)
-ssh-vault open --ttl 10m --key id_ed25519_x   unlock, start agent, load key(s)
+ssh-vault open --ttl 10m         unlock, start agent, load every private key in the vault
+ssh-vault open --key NAME        load only the named key(s) (repeatable)
 ssh-vault status
 ssh-vault close [--force]
 ssh-vault env                    prints: export SSH_AUTH_SOCK="~/.ssh-vault/agent.sock"
 ```
 
-`--ttl` accepts `90s`, `10m`, `1h` (10 s to 8 h). Set `default_keys` in `~/.ssh-vault/config.json` (or use `--default-key` on `init`/`migrate`) to skip `--key`.
+`--ttl` accepts `90s`, `10m`, `1h` (10 s to 8 h).
+
+Which keys `open` loads: `--key` names if given; else `--all`; else `default_keys` from `~/.ssh-vault/config.json`
+(also settable with `--default-key` on `init`/`migrate`); else **every private key** found at the top level of the vault.
+All keys go to one `ssh-add` call, so keys that share a passphrase ask for it once. A key that fails to load
+(wrong passphrase, unsupported format) is reported and skipped; `open` only fails if nothing loads.
+Loading everything also loads old and passphrase-less keys, so prune the vault or use `--key` for tighter windows.
 
 ## Install
 

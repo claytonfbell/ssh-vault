@@ -39,9 +39,12 @@ enum Cmd {
     Open {
         #[arg(long, default_value = DEFAULT_TTL)]
         ttl: String,
-        /// Key file name inside the vault (repeatable; defaults to config.json default_keys)
+        /// Key file name inside the vault (repeatable). Default: config.json default_keys, else every key
         #[arg(long = "key")]
         keys: Vec<String>,
+        /// Load every private key in the vault, ignoring default_keys
+        #[arg(long, conflicts_with = "keys")]
+        all: bool,
     },
     /// Stop the agent and lock the vault
     Close {
@@ -74,7 +77,7 @@ fn run() -> Result<()> {
         Cmd::Doctor => doctor::run(&p),
         Cmd::Init { default_keys } => setup::init(&p, default_keys),
         Cmd::Migrate { dry_run, default_keys } => setup::migrate(&p, dry_run, default_keys),
-        Cmd::Open { ttl, keys } => session::open(&p, &ttl, keys),
+        Cmd::Open { ttl, keys, all } => session::open(&p, &ttl, keys, all),
         Cmd::Close { force } => session::close(&p, force),
         Cmd::Status => session::status(&p),
         Cmd::Env => {

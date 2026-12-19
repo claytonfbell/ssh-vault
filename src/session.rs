@@ -19,20 +19,23 @@ fn validate_key_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn open(p: &Paths, ttl: &str, keys: Vec<String>) -> Result<()> {
+pub fn open(p: &Paths, ttl: &str, keys: Vec<String>, all: bool) -> Result<()> {
     require_tty("open")?;
     let ttl_secs = parse_duration(ttl)?;
 
-    let keys = if keys.is_empty() {
-        state::read_config(p)?.default_keys
+    // explicit --key wins, then --all, then configured default_keys; otherwise every key in the vault
+    let wanted: Option<Vec<String>> = if !keys.is_empty() {
+        Some(keys)
+    } else if all {
+        None
     } else {
-        keys
+        let d = state::read_config(p)?.default_keys;
+        (!d.is_empty()).then_some(d)
     };
-    if keys.is_empty() {
-        bail!("no keys selected: pass --key NAME or set default_keys in {}", p.config.display());
-    }
-    for k in &keys {
-        validate_key_name(k)?;
+    if let Some(names) = &wanted {
+        for k in names {
+            validate_key_name(k)?;
+        }
     }
 
     if let Some(s) = state::read(p).unwrap_or(None) {
@@ -63,13 +66,25 @@ pub fn open(p: &Paths, ttl: &str, keys: Vec<String>) -> Result<()> {
     unsafe { libc::signal(libc::SIGINT, ignore_sigint as *const () as usize) };
 
     vault::attach(p, &p.ssh_dir)?;
-    let result = (|| -> Result<u64> {
-        for k in &keys {
-            let path = p.ssh_dir.join(k);
-            if !std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
-                bail!("key {k:?} not found in the vault");
+    let result = (|| -> Result<(u64, Vec<String>, bool)> {
+        let keys = match &wanted {
+            Some(names) => {
+                for k in names {
+                    let path = p.ssh_dir.join(k);
+                    if !std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
+                        bail!("key {k:?} not found in the vault");
+                    }
+                }
+                names.clone()
             }
-        }
+            None => {
+                let found = discover_keys(&p.ssh_dir);
+                if found.is_empty() {
+                    bail!("no private keys found in the vault");
+                }
+                found
+            }
+        };
         let agent_pid = agent::start(p, ttl_secs)?;
         let opened_at = now();
         let expires_at = opened_at + ttl_secs;
@@ -92,14 +107,22 @@ pub fn open(p: &Paths, ttl: &str, keys: Vec<String>) -> Result<()> {
         st.watchdog_pid = Some(w.spawn().context("failed to start watchdog")?.id());
         state::write(p, &st)?;
 
-        for k in &keys {
-            agent::add_key(p, &p.ssh_dir.join(k), ttl_secs)?;
+        println!("loading {} key(s): {}", keys.len(), keys.join(", "));
+        let paths: Vec<_> = keys.iter().map(|k| p.ssh_dir.join(k)).collect();
+        let all_ok = agent::add_keys(p, &paths, ttl_secs)?;
+        let loaded = agent::loaded_comments(p);
+        if loaded.is_empty() {
+            bail!("no keys could be loaded");
         }
-        Ok(expires_at)
+        Ok((expires_at, loaded, all_ok))
     })();
 
     match result {
-        Ok(expires_at) => {
+        Ok((expires_at, loaded, all_ok)) => {
+            if !all_ok {
+                println!("warning: some keys failed to load (wrong passphrase or unsupported format)");
+            }
+            println!("loaded {} identit{}: {}", loaded.len(), if loaded.len() == 1 { "y" } else { "ies" }, loaded.join(", "));
             println!("open for {} (until unix time {expires_at})", fmt_duration(ttl_secs));
             println!("agent socket: {}", p.sock.display());
             println!("each key use asks for confirmation; run `ssh-vault close` when finished");
