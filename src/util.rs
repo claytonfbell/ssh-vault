@@ -1,7 +1,8 @@
 use anyhow::{bail, Context, Result};
+use std::collections::BTreeSet;
 use std::env;
 use std::io::IsTerminal;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -180,6 +181,39 @@ pub fn discover_keys(dir: &Path) -> Vec<String> {
         .unwrap_or_default();
     v.sort();
     v
+}
+
+/// Every ssh-agent socket we can find for this user, except the vault's own.
+pub fn agent_sockets(p: &Paths) -> BTreeSet<PathBuf> {
+    let mut socks = BTreeSet::new();
+    if let Some(v) = env::var_os("SSH_AUTH_SOCK") {
+        socks.insert(PathBuf::from(v));
+    }
+    if let Ok(o) = command(LAUNCHCTL, p).args(["getenv", "SSH_AUTH_SOCK"]).output() {
+        let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        if o.status.success() && !s.is_empty() {
+            socks.insert(PathBuf::from(s));
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir("/var/run") {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with("com.apple.launchd.") {
+                let l = e.path().join("Listeners");
+                if std::fs::symlink_metadata(&l).is_ok() {
+                    socks.insert(l);
+                }
+            }
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(p.ssh_dir.join("agent")) {
+        for e in rd.flatten() {
+            if e.file_type().map(|t| t.is_socket()).unwrap_or(false) {
+                socks.insert(e.path());
+            }
+        }
+    }
+    socks.remove(&p.sock);
+    socks
 }
 
 pub fn is_empty_dir(p: &Path) -> Result<bool> {

@@ -48,9 +48,13 @@ pub fn start(p: &Paths, ttl_secs: u64) -> Result<u32> {
 
 /// Loads all keys in one ssh-add call so a shared passphrase is asked for once.
 /// Returns true if every key loaded; ssh-add keeps going after a failed key.
-pub fn add_keys(p: &Paths, keys: &[std::path::PathBuf], ttl_secs: u64) -> Result<bool> {
-    let status = command(SSH_ADD, p)
-        .env("SSH_AUTH_SOCK", &p.sock)
+pub fn add_keys(p: &Paths, keys: &[std::path::PathBuf], ttl_secs: u64, keychain: bool) -> Result<bool> {
+    let mut c = command(SSH_ADD, p);
+    c.env("SSH_AUTH_SOCK", &p.sock);
+    if keychain {
+        c.arg("--apple-use-keychain");
+    }
+    let status = c
         .arg("-c")
         .arg("-t")
         .arg(ttl_secs.to_string())

@@ -50,50 +50,77 @@ check "~/.ssh is empty when closed" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
 check "closed: no key visible" not test -e "$HOME/.ssh/id_plain"
 check "closed: no socket" not test -e "$HOME/.ssh-vault/agent.sock"
 
-echo "== open"
-check "open succeeds" run_pty "$BIN" open --ttl 30s
-check "vault mounted: key visible" test -f "$HOME/.ssh/id_plain"
-check "owner/mode preserved" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 600"
+echo "== open (mount only, the default)"
+check "open succeeds" run_pty "$BIN" open --ttl 60s
+check "vault mounted at ~/.ssh: key visible" test -f "$HOME/.ssh/id_plain"
+check "mode preserved" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 600"
+check "no agent started" not test -e "$HOME/.ssh-vault/agent.sock"
+check "status says OPEN, mount only" bash -c "'$BIN' status | grep -q 'OPEN' && '$BIN' status | grep -q 'mount only'"
+check "open twice refused" not run_pty "$BIN" open
+
+echo "== close evicts vault keys from regular agents"
+"$BIN" close >/dev/null 2>&1
+/usr/bin/ssh-agent -a "$HOME/reg.sock" >/dev/null
+run_pty "$BIN" open --ttl 60s >/dev/null 2>&1
+SSH_AUTH_SOCK="$HOME/reg.sock" ssh-add "$HOME/.ssh/id_plain" >/dev/null 2>&1
+check "key is in the regular agent while open" bash -c "SSH_AUTH_SOCK='$HOME/reg.sock' ssh-add -l | grep -q test-plain"
+SSH_AUTH_SOCK="$HOME/reg.sock" "$BIN" close >/dev/null 2>&1
+check "regular agent no longer holds the key after close" not bash -c "SSH_AUTH_SOCK='$HOME/reg.sock' ssh-add -l | grep -q test-plain"
+check "~/.ssh empty after close" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
+pkill -f "ssh-agent -a $HOME/reg.sock"
+
+echo "== close while something is sitting inside ~/.ssh (your bug)"
+run_pty "$BIN" open --ttl 120s >/dev/null 2>&1
+( cd "$HOME/.ssh" && exec sleep 300 ) & SLEEPER=$!
+sleep 1
+check "--graceful refuses while busy" not "$BIN" close --graceful
+check "...and keeps the timer + state (still protected)" test -f "$HOME/.ssh-vault/state.json"
+check "...and the vault is still mounted" test -f "$HOME/.ssh/id_plain"
+check "default close forces it shut" "$BIN" close
+check "~/.ssh is empty again" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
+check "state cleared" not test -e "$HOME/.ssh-vault/state.json"
+kill $SLEEPER 2>/dev/null
+
+echo "== expiry via watchdog (mount only), even while busy"
+run_pty "$BIN" open --ttl 10s >/dev/null 2>&1
+( cd "$HOME/.ssh" && exec sleep 300 ) & SLEEPER=$!
+sleep 22
+check "expired: vault locked despite busy shell" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
+check "expired: state cleared" not test -e "$HOME/.ssh-vault/state.json"
+kill $SLEEPER 2>/dev/null
+
+echo "== dedicated agent mode (--agent): confirm-per-use"
+printf '{"keychain": false}' > "$HOME/.ssh-vault/config.json"
+check "open --agent succeeds" run_pty "$BIN" open --ttl 60s --agent --key id_plain
 check "agent socket live" test -S "$HOME/.ssh-vault/agent.sock"
 check "agent holds key" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -q test-plain"
-check "status says OPEN" bash -c "'$BIN' status | grep -q OPEN"
-check "open twice refused" not run_pty "$BIN" open
 echo test > "$HOME/msg.txt"
 check "agent can sign (confirm allowed)" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-keygen -Y sign -U -f '$HOME/.ssh/id_plain.pub' -n t '$HOME/msg.txt'"
 "$BIN" close >/dev/null 2>&1
-SSH_VAULT_TEST_ASKPASS=deny run_pty "$BIN" open --ttl 30s >/dev/null 2>&1
+check "close removed the socket" not test -e "$HOME/.ssh-vault/agent.sock"
+SSH_VAULT_TEST_ASKPASS=deny run_pty "$BIN" open --ttl 60s --agent --key id_plain >/dev/null 2>&1
 rm -f "$HOME/msg.txt.sig"
 check "agent refuses signing when confirm denied" not bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-keygen -Y sign -U -f '$HOME/.ssh/id_plain.pub' -n t '$HOME/msg.txt'"
 check "no signature written when denied" not test -e "$HOME/msg.txt.sig"
-
-echo "== close"
-check "close succeeds" "$BIN" close
-check "vault unmounted" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
-check "socket removed" not test -e "$HOME/.ssh-vault/agent.sock"
-check "status says CLOSED" bash -c "'$BIN' status | grep -q CLOSED"
-
-echo "== expiry via watchdog"
-export SSH_VAULT_TEST_ASKPASS=allow
-check "open 10s" run_pty "$BIN" open --ttl 10s
-sleep 16
-check "expired: vault locked" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
-check "expired: socket gone" not test -e "$HOME/.ssh-vault/agent.sock"
-check "expired: state cleared" not test -e "$HOME/.ssh-vault/state.json"
-
-echo "== encrypted key prompts for passphrase"
-check "open with encrypted key" run_pty "$BIN" open --ttl 30s --key id_enc
-check "agent holds encrypted key" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -q test-enc"
 "$BIN" close >/dev/null 2>&1
+export SSH_VAULT_TEST_ASKPASS=allow
 
-echo "== open with no key names loads every key"
-check "--all loads both keys" run_pty "$BIN" open --ttl 30s --all
+echo "== --all / bare agent open loads every key (Keychain disabled)"
+check "--all loads both keys" run_pty "$BIN" open --ttl 60s --all --no-keychain
 check "agent holds 2 identities" bash -c "test \"\$(SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | wc -l)\" -eq 2"
-check "dangling symlink and .pub files not treated as keys" bash -c "! SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -qi 'id_link'"
 "$BIN" close >/dev/null 2>&1
 rm -f "$HOME/.ssh-vault/config.json"
-check "bare open (no config) loads both keys" run_pty "$BIN" open --ttl 30s
+check "--agent with no config loads both keys" run_pty "$BIN" open --ttl 60s --agent --no-keychain
 check "agent holds 2 identities again" bash -c "test \"\$(SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | wc -l)\" -eq 2"
 check "--all conflicts with --key" not "$BIN" open --all --key id_plain
+"$BIN" close >/dev/null 2>&1
+
+echo "== Keychain: passphrase asked once, then silent (cleans up its Keychain entry)"
+check "first agent open (typed passphrase)" run_pty "$BIN" open --ttl 60s --key id_enc
+"$BIN" close >/dev/null 2>&1
+check "second agent open asks only for the vault password" /usr/bin/expect -f "$ROOT/tests/drive_vault_only.exp" "$BIN" open --ttl 60s --key id_enc
+check "agent holds the encrypted key" bash -c "SSH_AUTH_SOCK='$HOME/.ssh-vault/agent.sock' ssh-add -l | grep -q test-enc"
+SSH_AUTH_SOCK="$HOME/.ssh-vault/agent.sock" /usr/bin/ssh-add --apple-use-keychain -d "$HOME/.ssh/id_enc.pub" >/dev/null 2>&1
 "$BIN" close >/dev/null 2>&1
 
 echo

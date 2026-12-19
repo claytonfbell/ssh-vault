@@ -35,22 +35,32 @@ enum Cmd {
         #[arg(long = "default-key")]
         default_keys: Vec<String>,
     },
-    /// Unlock the vault, start a temporary agent, and load keys for a limited time
+    /// Mount the vault at ~/.ssh until the timer expires or you run `close`
     Open {
+        /// How long it stays open (10s to 8h)
         #[arg(long, default_value = DEFAULT_TTL)]
         ttl: String,
-        /// Key file name inside the vault (repeatable). Default: config.json default_keys, else every key
+        /// Also start the dedicated confirm-per-use agent and load keys into it
+        #[arg(long)]
+        agent: bool,
+        /// With the agent: key file name inside the vault (repeatable; implies --agent)
         #[arg(long = "key")]
         keys: Vec<String>,
-        /// Load every private key in the vault, ignoring default_keys
+        /// With the agent: load every private key in the vault (implies --agent)
         #[arg(long, conflicts_with = "keys")]
         all: bool,
+        /// With the agent: do not use the macOS Keychain for key passphrases
+        #[arg(long)]
+        no_keychain: bool,
     },
-    /// Stop the agent and lock the vault
+    /// Unmount the vault, stop any agent, and remove its keys from your regular agents
     Close {
-        /// Detach even if files are still open
+        /// Skip the retries and force the unmount immediately
         #[arg(long)]
         force: bool,
+        /// Never force: fail if something is still using the vault
+        #[arg(long, conflicts_with = "force")]
+        graceful: bool,
     },
     /// Show whether the vault is open
     Status,
@@ -77,8 +87,12 @@ fn run() -> Result<()> {
         Cmd::Doctor => doctor::run(&p),
         Cmd::Init { default_keys } => setup::init(&p, default_keys),
         Cmd::Migrate { dry_run, default_keys } => setup::migrate(&p, dry_run, default_keys),
-        Cmd::Open { ttl, keys, all } => session::open(&p, &ttl, keys, all),
-        Cmd::Close { force } => session::close(&p, force),
+        Cmd::Open { ttl, agent, keys, all, no_keychain } => {
+            session::open(&p, &ttl, session::OpenOpts { keys, all, agent, no_keychain })
+        }
+        Cmd::Close { force, graceful } => {
+            session::close(&p, &session::CloseOpts { force_now: force, graceful })
+        }
         Cmd::Status => session::status(&p),
         Cmd::Env => {
             println!("export SSH_AUTH_SOCK=\"{}\"", p.sock.display());

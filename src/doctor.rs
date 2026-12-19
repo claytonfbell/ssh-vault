@@ -1,8 +1,6 @@
 use crate::util::*;
 use crate::{state, vault};
 use anyhow::Result;
-use std::collections::BTreeSet;
-use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -42,43 +40,11 @@ fn has_no_passphrase(p: &Paths, key: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn agent_sockets(p: &Paths) -> BTreeSet<PathBuf> {
-    let mut socks = BTreeSet::new();
-    if let Some(v) = std::env::var_os("SSH_AUTH_SOCK") {
-        socks.insert(PathBuf::from(v));
-    }
-    if let Ok(o) = command(LAUNCHCTL, p).args(["getenv", "SSH_AUTH_SOCK"]).output() {
-        let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-        if o.status.success() && !s.is_empty() {
-            socks.insert(PathBuf::from(s));
-        }
-    }
-    if let Ok(rd) = std::fs::read_dir("/var/run") {
-        for e in rd.flatten() {
-            if e.file_name().to_string_lossy().starts_with("com.apple.launchd.") {
-                let l = e.path().join("Listeners");
-                if std::fs::symlink_metadata(&l).is_ok() {
-                    socks.insert(l);
-                }
-            }
-        }
-    }
-    if let Ok(rd) = std::fs::read_dir(p.ssh_dir.join("agent")) {
-        for e in rd.flatten() {
-            if e.file_type().map(|t| t.is_socket()).unwrap_or(false) {
-                socks.insert(e.path());
-            }
-        }
-    }
-    socks.remove(&p.sock);
-    socks
-}
-
 fn check_agents(p: &Paths, r: &mut Report) {
     if let Some(v) = std::env::var_os("SSH_AUTH_SOCK") {
         if PathBuf::from(&v) != p.sock {
-            r.warn(format!(
-                "SSH_AUTH_SOCK points at {} (not the vault socket); add `eval \"$(ssh-vault env)\"` to your shell profile",
+            r.info(format!(
+                "SSH_AUTH_SOCK points at {} (fine for normal mount-only use; only `open --agent` uses the vault socket)",
                 PathBuf::from(v).display()
             ));
         } else {
@@ -122,8 +88,8 @@ fn check_config(p: &Paths, r: &mut Report) {
         let (Some(k), v) = (it.next(), it.next().unwrap_or("")) else { continue };
         let (k, v) = (k.to_lowercase(), v.to_lowercase());
         let msg = match k.as_str() {
-            "usekeychain" if v == "yes" => Some("UseKeychain yes stores key passphrases in your Keychain, so keys load without a prompt"),
-            "addkeystoagent" if v != "no" => Some("AddKeysToAgent loads keys into whatever agent is running, bypassing the vault"),
+            "usekeychain" if v == "yes" => Some("UseKeychain yes lets plain ssh read Keychain passphrases (keeps keys prompt-free while the vault is open; remember anything running as you can then use the keys during that window)"),
+            "addkeystoagent" if v != "no" => Some("AddKeysToAgent leaves keys in your regular agent; `ssh-vault close` evicts them, but they stay usable until you close"),
             "forwardagent" if v == "yes" => Some("ForwardAgent yes exposes your agent to remote hosts"),
             "identityagent" => Some("IdentityAgent overrides SSH_AUTH_SOCK and may bypass the vault agent"),
             _ => None,
@@ -222,7 +188,10 @@ pub fn run(p: &Paths) -> Result<()> {
         (Ok(_), None) => r.warn(format!("{} is a normal folder; keys are not vaulted", p.ssh_dir.display())),
     }
     if let Ok(Some(s)) = state::read(p) {
-        r.info(format!("session state present, agent pid {}", s.agent_pid));
+        r.info(match s.agent_pid {
+            Some(a) => format!("session state present, agent pid {a}"),
+            None => "session state present (mount only)".to_string(),
+        });
     }
 
     check_agents(p, &mut r);

@@ -2,35 +2,55 @@ use crate::util::*;
 use crate::{agent, state, vault};
 use anyhow::{bail, Context, Result};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 extern "C" fn ignore_sigint(_: libc::c_int) {}
 
+const LSOF: &str = "/usr/sbin/lsof";
+
+pub struct OpenOpts {
+    pub keys: Vec<String>,
+    pub all: bool,
+    pub agent: bool,
+    pub no_keychain: bool,
+}
+
+pub struct CloseOpts {
+    /// skip the retries and detach with -force immediately
+    pub force_now: bool,
+    /// never force: fail if the vault is busy
+    pub graceful: bool,
+}
+
 fn validate_key_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || name.starts_with('.')
-        || name.contains('/')
-        || name.ends_with(".pub")
-    {
+    if name.is_empty() || name.starts_with('.') || name.contains('/') || name.ends_with(".pub") {
         bail!("invalid key name {name:?}: use a private key file name inside the vault");
     }
     Ok(())
 }
 
-pub fn open(p: &Paths, ttl: &str, keys: Vec<String>, all: bool) -> Result<()> {
+fn session_is_live(p: &Paths, s: &state::State) -> bool {
+    s.expires_at > now()
+        && s.agent_pid.map_or(true, |a| proc_is(a, "ssh-agent"))
+        && vault::find_mount(p).ok().flatten().is_some()
+}
+
+pub fn open(p: &Paths, ttl: &str, o: OpenOpts) -> Result<()> {
     require_tty("open")?;
     let ttl_secs = parse_duration(ttl)?;
+    let cfg = state::read_config(p)?;
+    let agent_mode = o.agent || o.all || !o.keys.is_empty() || cfg.agent;
+    let keychain = cfg.keychain && !o.no_keychain;
 
     // explicit --key wins, then --all, then configured default_keys; otherwise every key in the vault
-    let wanted: Option<Vec<String>> = if !keys.is_empty() {
-        Some(keys)
-    } else if all {
+    let wanted: Option<Vec<String>> = if !o.keys.is_empty() {
+        Some(o.keys.clone())
+    } else if o.all || cfg.default_keys.is_empty() {
         None
     } else {
-        let d = state::read_config(p)?.default_keys;
-        (!d.is_empty()).then_some(d)
+        Some(cfg.default_keys.clone())
     };
     if let Some(names) = &wanted {
         for k in names {
@@ -39,14 +59,14 @@ pub fn open(p: &Paths, ttl: &str, keys: Vec<String>, all: bool) -> Result<()> {
     }
 
     if let Some(s) = state::read(p).unwrap_or(None) {
-        if proc_is(s.agent_pid, "ssh-agent") && s.expires_at > now() {
+        if session_is_live(p, &s) {
             bail!(
-                "already open, expires in {}. Run `ssh-vault close` first.",
+                "already open, closes in {}. Run `ssh-vault close` first.",
                 fmt_duration(s.expires_at - now())
             );
         }
         println!("cleaning up a stale session...");
-        close(p, true)?;
+        close(p, &CloseOpts { force_now: false, graceful: false })?;
     }
     if vault::find_mount(p)?.is_some() {
         bail!("the vault is already mounted; run `ssh-vault close` first");
@@ -66,35 +86,42 @@ pub fn open(p: &Paths, ttl: &str, keys: Vec<String>, all: bool) -> Result<()> {
     unsafe { libc::signal(libc::SIGINT, ignore_sigint as *const () as usize) };
 
     vault::attach(p, &p.ssh_dir)?;
-    let result = (|| -> Result<(u64, Vec<String>, bool)> {
-        let keys = match &wanted {
-            Some(names) => {
-                for k in names {
-                    let path = p.ssh_dir.join(k);
-                    if !std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
-                        bail!("key {k:?} not found in the vault");
+    let result = (|| -> Result<(u64, Option<(Vec<String>, bool)>)> {
+        let keys = if agent_mode {
+            match &wanted {
+                Some(names) => {
+                    for k in names {
+                        let kp = p.ssh_dir.join(k);
+                        if !std::fs::metadata(&kp).map(|m| m.is_file()).unwrap_or(false) {
+                            bail!("key {k:?} not found in the vault");
+                        }
                     }
+                    names.clone()
                 }
-                names.clone()
-            }
-            None => {
-                let found = discover_keys(&p.ssh_dir);
-                if found.is_empty() {
-                    bail!("no private keys found in the vault");
+                None => {
+                    let found = discover_keys(&p.ssh_dir);
+                    if found.is_empty() {
+                        bail!("no private keys found in the vault");
+                    }
+                    found
                 }
-                found
             }
+        } else {
+            vec![]
         };
-        let agent_pid = agent::start(p, ttl_secs)?;
+
         let opened_at = now();
         let expires_at = opened_at + ttl_secs;
         let mut st = state::State {
-            agent_pid,
+            agent_pid: None,
             watchdog_pid: None,
             opened_at,
             expires_at,
             keys: keys.clone(),
         };
+        if agent_mode {
+            st.agent_pid = Some(agent::start(p, ttl_secs)?);
+        }
         state::write(p, &st)?;
 
         let exe = std::env::current_exe()?;
@@ -107,45 +134,109 @@ pub fn open(p: &Paths, ttl: &str, keys: Vec<String>, all: bool) -> Result<()> {
         st.watchdog_pid = Some(w.spawn().context("failed to start watchdog")?.id());
         state::write(p, &st)?;
 
+        if !agent_mode {
+            return Ok((expires_at, None));
+        }
         println!("loading {} key(s): {}", keys.len(), keys.join(", "));
         let paths: Vec<_> = keys.iter().map(|k| p.ssh_dir.join(k)).collect();
-        let all_ok = agent::add_keys(p, &paths, ttl_secs)?;
+        let all_ok = agent::add_keys(p, &paths, ttl_secs, keychain)?;
         let loaded = agent::loaded_comments(p);
         if loaded.is_empty() {
             bail!("no keys could be loaded");
         }
-        Ok((expires_at, loaded, all_ok))
+        Ok((expires_at, Some((loaded, all_ok))))
     })();
 
     match result {
-        Ok((expires_at, loaded, all_ok)) => {
-            if !all_ok {
-                println!("warning: some keys failed to load (wrong passphrase or unsupported format)");
+        Ok((_, loaded)) => {
+            println!("vault mounted at {}", p.ssh_dir.display());
+            if let Some((loaded, all_ok)) = loaded {
+                if !all_ok {
+                    println!("warning: some keys failed to load (wrong passphrase or unsupported format)");
+                }
+                println!(
+                    "loaded {} identit{} into {}: {}",
+                    loaded.len(),
+                    if loaded.len() == 1 { "y" } else { "ies" },
+                    p.sock.display(),
+                    loaded.join(", ")
+                );
+                println!("each key use asks for confirmation");
             }
-            println!("loaded {} identit{}: {}", loaded.len(), if loaded.len() == 1 { "y" } else { "ies" }, loaded.join(", "));
-            println!("open for {} (until unix time {expires_at})", fmt_duration(ttl_secs));
-            println!("agent socket: {}", p.sock.display());
-            println!("each key use asks for confirmation; run `ssh-vault close` when finished");
+            println!("locks automatically in {}; run `ssh-vault close` to lock now", fmt_duration(ttl_secs));
             Ok(())
         }
         Err(e) => {
-            let _ = close(p, true);
+            let _ = close(p, &CloseOpts { force_now: true, graceful: false });
             Err(e)
         }
     }
 }
 
-pub fn close(p: &Paths, force: bool) -> Result<()> {
-    let st = state::read(p).unwrap_or(None);
-    let me = std::process::id();
+/// Remove the vault's public keys from every regular agent so nothing stays usable after closing.
+fn evict_keys(p: &Paths) -> usize {
+    let pubs: Vec<PathBuf> = std::fs::read_dir(&p.ssh_dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|f| f.extension().is_some_and(|x| x == "pub") && f.is_file())
+                .collect()
+        })
+        .unwrap_or_default();
+    if pubs.is_empty() {
+        return 0;
+    }
+    let mut removed = 0;
+    for sock in agent_sockets(p) {
+        if let Ok(o) = command(SSH_ADD, p)
+            .env("SSH_AUTH_SOCK", &sock)
+            .arg("-d")
+            .args(&pubs)
+            .stdin(Stdio::null())
+            .output()
+        {
+            removed += String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .chain(String::from_utf8_lossy(&o.stderr).lines())
+                .filter(|l| l.starts_with("Identity removed"))
+                .count();
+        }
+    }
+    removed
+}
 
-    if let Some(s) = &st {
-        if let Some(w) = s.watchdog_pid {
-            if w != me {
-                terminate(w, "ssh-vault");
+/// Processes with files or a working directory inside the vault, as "name (pid N)".
+fn blockers(p: &Paths, mountpoint: &Path) -> Vec<String> {
+    let Ok(o) = command(LSOF, p).args(["-F", "pc", "+D"]).arg(mountpoint).output() else {
+        return vec![];
+    };
+    let (mut out, mut pid) = (Vec::<String>::new(), String::new());
+    for l in String::from_utf8_lossy(&o.stdout).lines() {
+        if let Some(v) = l.strip_prefix('p') {
+            pid = v.to_string();
+        } else if let Some(c) = l.strip_prefix('c') {
+            let s = format!("{c} (pid {pid})");
+            if !out.contains(&s) {
+                out.push(s);
             }
         }
-        if terminate(s.agent_pid, "ssh-agent") {
+    }
+    out
+}
+
+pub fn close(p: &Paths, o: &CloseOpts) -> Result<()> {
+    let st = state::read(p).unwrap_or(None);
+    let me = std::process::id();
+    let mount = vault::find_mount(p)?;
+
+    if mount.is_some() {
+        let n = evict_keys(p);
+        if n > 0 {
+            println!("removed {n} vault key(s) from your regular ssh-agents");
+        }
+    }
+    if let Some(a) = st.as_ref().and_then(|s| s.agent_pid) {
+        if terminate(a, "ssh-agent") {
             println!("stopped ssh-agent");
         }
     }
@@ -153,36 +244,73 @@ pub fn close(p: &Paths, force: bool) -> Result<()> {
         println!("removed agent socket");
     }
 
-    let mut failure = None;
-    if let Some(m) = vault::find_mount(p)? {
-        match vault::detach_with_retry(p, &m, force) {
-            Ok(()) => println!("vault locked"),
-            Err(e) => failure = Some(e),
+    if let Some(m) = &mount {
+        let target = m.detach_target();
+        let mut forced = false;
+        let first = if o.force_now {
+            forced = true;
+            match &target {
+                Some(t) => vault::detach(p, t, true),
+                None => Ok(()),
+            }
+        } else {
+            vault::detach_with_retry(p, m, false)
+        };
+        if let Err(e) = first {
+            let who = m.mountpoint.as_deref().map(|mp| blockers(p, mp)).unwrap_or_default();
+            if !who.is_empty() {
+                println!("in use by: {}", who.join(", "));
+            }
+            if o.graceful {
+                bail!("{e}\nthe auto-lock timer is still running; retry without --graceful to force");
+            }
+            forced = true;
+            if let Some(t) = &target {
+                vault::detach(p, t, true)?;
+            }
+        }
+        println!("vault locked{}", if forced { " (forced)" } else { "" });
+    }
+
+    if vault::find_mount(p)?.is_some() {
+        bail!("vault is still mounted; the auto-lock timer is still running");
+    }
+    if let Some(w) = st.as_ref().and_then(|s| s.watchdog_pid) {
+        if w != me {
+            terminate(w, "ssh-vault");
         }
     }
-    if failure.is_none() {
-        state::clear(p);
+    state::clear(p);
+
+    if let Ok(rd) = std::fs::read_dir(&p.ssh_dir) {
+        let left: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        if !left.is_empty() {
+            println!(
+                "warning: {} has files while closed (created by a program, not the vault): {}",
+                p.ssh_dir.display(),
+                left.join(", ")
+            );
+        }
     }
-    if vault::find_mount(p)?.is_some() {
-        let e = failure.unwrap_or_else(|| anyhow::anyhow!("vault is still mounted"));
-        bail!("{e}\nfiles are still in use; retry with `ssh-vault close --force`");
-    }
-    println!("closed: no agent, vault not mounted");
+    println!("closed: vault not mounted, no agent");
     Ok(())
 }
 
 pub fn status(p: &Paths) -> Result<()> {
     let st = state::read(p)?;
     let mount = vault::find_mount(p)?;
-    let sock = agent::socket_is_live(p);
     match &st {
         Some(s) => {
-            let alive = proc_is(s.agent_pid, "ssh-agent");
             let left = s.expires_at.saturating_sub(now());
-            println!("state:    {}", if alive && left > 0 { "OPEN" } else { "STALE (run `ssh-vault close`)" });
-            println!("expires:  in {}", fmt_duration(left));
-            println!("keys:     {}", s.keys.join(", "));
+            let live = session_is_live(p, s);
+            println!("state:    {}", if live { "OPEN" } else { "STALE (run `ssh-vault close`)" });
+            println!("locks in: {}", fmt_duration(left));
+            println!("mode:     {}", if s.agent_pid.is_some() { "mount + dedicated agent" } else { "mount only" });
+            if !s.keys.is_empty() {
+                println!("keys:     {}", s.keys.join(", "));
+            }
         }
+        None if mount.is_some() => println!("state:    MOUNTED without a session (run `ssh-vault close`)"),
         None => println!("state:    CLOSED"),
     }
     println!(
@@ -192,28 +320,40 @@ pub fn status(p: &Paths) -> Result<()> {
             None => "not mounted".into(),
         }
     );
-    println!("socket:   {} ({})", p.sock.display(), if sock { "listening" } else { "absent" });
+    if st.as_ref().is_some_and(|s| s.agent_pid.is_some()) {
+        println!("socket:   {} ({})", p.sock.display(), if agent::socket_is_live(p) { "listening" } else { "absent" });
+    }
     Ok(())
 }
 
 pub fn watchdog(p: &Paths) -> Result<()> {
     let me = std::process::id();
+    let mut tick = 0u32;
     loop {
         std::thread::sleep(Duration::from_secs(1));
+        tick += 1;
         match state::read(p) {
             Ok(None) => return Ok(()),
             Ok(Some(s)) => {
                 if s.watchdog_pid.is_some_and(|w| w != me) {
                     return Ok(());
                 }
-                if now() >= s.expires_at || !proc_is(s.agent_pid, "ssh-agent") {
-                    let _ = close(p, true);
+                let agent_dead = s.agent_pid.is_some_and(|a| !proc_is(a, "ssh-agent"));
+                if now() >= s.expires_at || agent_dead {
+                    if close(p, &CloseOpts { force_now: false, graceful: false }).is_ok() {
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_secs(10));
+                } else if tick % 5 == 0 && vault::find_mount(p).ok().flatten().is_none() {
+                    state::clear(p);
                     return Ok(());
                 }
             }
             Err(_) => {
-                let _ = close(p, true);
-                return Ok(());
+                if close(p, &CloseOpts { force_now: false, graceful: false }).is_ok() {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_secs(10));
             }
         }
     }

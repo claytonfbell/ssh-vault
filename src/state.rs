@@ -6,17 +6,34 @@ use std::os::unix::fs::OpenOptionsExt;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct State {
-    pub agent_pid: u32,
+    #[serde(default)]
+    pub agent_pid: Option<u32>,
     pub watchdog_pid: Option<u32>,
     pub opened_at: u64,
     pub expires_at: u64,
     pub keys: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize, Default, Debug)]
+fn yes() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Config {
     #[serde(default)]
     pub default_keys: Vec<String>,
+    /// Start the dedicated confirm-per-use agent on every `open` (otherwise only with --agent)
+    #[serde(default)]
+    pub agent: bool,
+    /// In agent mode, load keys with Apple's Keychain support so passphrases are asked for once
+    #[serde(default = "yes")]
+    pub keychain: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { default_keys: vec![], agent: false, keychain: true }
+    }
 }
 
 pub fn read(p: &Paths) -> Result<Option<State>> {

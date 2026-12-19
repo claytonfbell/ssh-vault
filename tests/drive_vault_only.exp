@@ -1,0 +1,12 @@
+#!/usr/bin/expect -f
+# Usage: drive_vault_only.exp <command> [args...]
+# Answers only the vault passphrase prompt; fails (exit 3) if a per-key passphrase is asked for.
+set timeout 60
+spawn {*}$argv
+expect {
+  -re {Enter passphrase for} { puts "\nUNEXPECTED KEY PASSPHRASE PROMPT"; exit 3 }
+  -re {[Pp]assword|[Pp]assphrase} { send "$env(E2E_PW)\r"; exp_continue }
+  eof
+}
+catch wait result
+exit [lindex $result 3]
