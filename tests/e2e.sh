@@ -71,6 +71,7 @@ echo "== migrate"
 check "dry-run changes nothing" bash -c "'$BIN' migrate --dry-run && test ! -e '$HOME/.ssh-vault/vault.sparsebundle'"
 MOUT=$(run_pty "$BIN" migrate --default-key id_plain 2>&1); MRC=$?
 check "migrate succeeds" test $MRC -eq 0
+[ $MRC -eq 0 ] || printf '%s\n' "$MOUT"
 check "no deprecation warning from migrate" bash -c '! printf "%s" "$1" | grep -qi deprecated' _ "$MOUT"
 check "original kept as backup" bash -c "ls -d '$HOME'/.ssh.pre-vault-* >/dev/null"
 check "~/.ssh is empty when closed" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
@@ -80,6 +81,7 @@ check "closed: no socket" not test -e "$HOME/.ssh-vault/agent.sock"
 echo "== open (mount only, the default)"
 OOUT=$(run_pty "$BIN" open --ttl 60s 2>&1); ORC=$?
 check "open succeeds" test $ORC -eq 0
+[ $ORC -eq 0 ] || printf '%s\n' "$OOUT"
 check "no deprecation warning from open" bash -c '! printf "%s" "$1" | grep -qi deprecated' _ "$OOUT"
 check "password is not echoed by open" bash -c '! printf "%s" "$1" | grep -q "$2"' _ "$OOUT" "$PW"
 check "vault mounted at ~/.ssh: key visible" test -f "$HOME/.ssh/id_plain"
