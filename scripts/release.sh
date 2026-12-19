@@ -49,7 +49,7 @@ case "$(uname -m)" in
   *) fail "unsupported macOS architecture: $(uname -m)" ;;
 esac
 
-for command_name in awk cargo git gh grep mktemp shasum tar uname; do
+for command_name in awk cargo git grep mktemp shasum tar uname; do
   command -v "$command_name" >/dev/null 2>&1 || fail "required command not found: $command_name"
 done
 
@@ -78,7 +78,10 @@ if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
   fail "working tree is not clean; commit or remove changes before releasing"
 fi
 git remote get-url origin >/dev/null 2>&1 || fail "git remote 'origin' is not configured"
-gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated; run 'gh auth login'"
+if [[ "$DRY_RUN" -ne 1 ]]; then
+  command -v gh >/dev/null 2>&1 || fail "required command not found: gh"
+  gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated; run 'gh auth login'"
+fi
 
 HEAD_COMMIT="$(git rev-parse HEAD)"
 if ! REMOTE_MAIN_REFS="$(git ls-remote --heads origin refs/heads/main)"; then
@@ -116,7 +119,7 @@ if [[ -n "$REMOTE_TAG_OBJECT" ]]; then
     fail "local and remote $TAG objects differ; refusing to overwrite a tag"
   fi
 
-  if gh release view "$TAG" >/dev/null 2>&1; then
+  if [[ "$DRY_RUN" -ne 1 ]] && gh release view "$TAG" >/dev/null 2>&1; then
     printf 'GitHub release %s already exists; leaving it unchanged.\n' "$TAG"
     gh release view "$TAG"
     exit 0
@@ -153,7 +156,7 @@ printf 'Release preflight passed\n'
 printf '  version: %s\n  branch:  %s\n  commit:  %s\n  assets:  %s, %s\n' \
   "$VERSION" "$BRANCH" "$HEAD_COMMIT" "$ARCHIVE_NAME" "$CHECKSUM_NAME"
 if [[ "$RECOVER_RELEASE" -eq 1 ]]; then
-  printf '  mode:    retry GitHub release creation for the already-pushed tag\n'
+  printf '  mode:    inspect or publish the GitHub release for the already-pushed tag\n'
 fi
 
 printf '\n== Tests ==\n'
@@ -184,7 +187,7 @@ printf 'Created %s\nCreated %s\n' "$ARCHIVE_PATH" "$CHECKSUM_PATH"
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf '\nDry run complete; no tag, push, or GitHub release was created.\n'
   if [[ "$RECOVER_RELEASE" -eq 1 ]]; then
-    printf 'A real run would retry only GitHub release creation for %s.\n' "$TAG"
+    printf 'A real run would inspect the existing GitHub release for %s and create it only if missing.\n' "$TAG"
   else
     printf 'A real run would create/push %s, push main, and publish the release.\n' "$TAG"
   fi

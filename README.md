@@ -68,6 +68,32 @@ default.
 
 ## Install
 
+### Install from a release
+
+Download the `.tar.gz` and matching `.sha256` file for your Mac's architecture from the
+[GitHub Releases page](https://github.com/claytonfbell/ssh-vault/releases). Verify the archive and
+extract it:
+
+```bash
+shasum -a 256 -c ssh-vault-vX.Y.Z-macos-<arch>.tar.gz.sha256
+tar -xzf ssh-vault-vX.Y.Z-macos-<arch>.tar.gz
+```
+
+Release binaries are unsigned and not notarized. If Gatekeeper blocks the binary and you trust the
+download, remove its quarantine attribute:
+
+```bash
+xattr -d com.apple.quarantine ssh-vault
+```
+
+Install it root-owned, as described below:
+
+```bash
+sudo install -m 755 -o root -g wheel ssh-vault /usr/local/bin/ssh-vault
+```
+
+Building from source is the recommended option if you prefer not to use a prebuilt binary.
+
 ### Per-user install
 
 Quick to install; `~/.cargo/bin` must be on your `PATH`:
@@ -174,8 +200,9 @@ tag, pushing `main` and the tag to `origin`, and publishing the GitHub release. 
 build and package without publishing, `--skip-e2e` to omit the end-to-end suite, or `--yes` to skip
 the final confirmation.
 
-The script requires `gh` to be installed and authenticated with `gh auth login`. Release binaries
-are unsigned and not notarized; building from source remains the recommended installation path.
+Publishing requires `gh` to be installed and authenticated with `gh auth login`. The dry-run does
+not require GitHub authentication. Release binaries are unsigned and not notarized; building from
+source remains the recommended installation path.
 
 ## License
 

@@ -11,6 +11,7 @@ All notable changes to this project are documented here.
 - Add end-to-end coverage for restore safety checks, verification, confirmation, and cleanup.
 - Add a release script and an OpenCode `/release` command to prepare a versioned release and
   dry-run the build and packaging steps.
+- Document checksum verification and installation of prebuilt release archives.
 
 ### Changed
 
