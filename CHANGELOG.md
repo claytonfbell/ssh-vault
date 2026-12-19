@@ -9,6 +9,8 @@ All notable changes to this project are documented here.
 - Add `ssh-vault migrate-back` to preview and restore vault contents, verify the copy, and require
   typed confirmation before removing the encrypted bundle (`--yes` skips only that confirmation).
 - Add end-to-end coverage for restore safety checks, verification, confirmation, and cleanup.
+- Add a release script and an OpenCode `/release` command to prepare a versioned release and
+  dry-run the build and packaging steps.
 
 ### Changed
 

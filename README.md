@@ -156,6 +156,27 @@ cargo build && ./tests/e2e.sh  # Uses a throwaway HOME; needs /usr/bin/expect
 
 Debug builds only honor `SSH_VAULT_TEST_ASKPASS` (allow/deny) and `SSH_VAULT_ALLOW_NO_TTY`; release builds ignore both.
 
+## Releasing
+
+Use the OpenCode `/release` command to choose a version, prepare the changelog and package version,
+commit those changes locally, and dry-run the release build and packaging steps. The command does
+not publish.
+
+To publish from a clean `main` checkout on macOS, run:
+
+```bash
+./scripts/release.sh
+```
+
+The script runs unit and end-to-end tests, builds the release binary, and creates a macOS tarball
+and SHA-256 checksum under `dist/`. It then asks you to type `yes` before creating the annotated
+tag, pushing `main` and the tag to `origin`, and publishing the GitHub release. Use `--dry-run` to
+build and package without publishing, `--skip-e2e` to omit the end-to-end suite, or `--yes` to skip
+the final confirmation.
+
+The script requires `gh` to be installed and authenticated with `gh auth login`. Release binaries
+are unsigned and not notarized; building from source remains the recommended installation path.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
