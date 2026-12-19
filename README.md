@@ -33,6 +33,26 @@ ssh-vault env                    prints: export SSH_AUTH_SOCK="~/.ssh-vault/agen
 
 `--ttl` accepts `90s`, `10m`, `1h` (10 s to 8 h). Set `default_keys` in `~/.ssh-vault/config.json` (or use `--default-key` on `init`/`migrate`) to skip `--key`.
 
+## Install
+
+Quick (per-user; `~/.cargo/bin` must be on your `PATH`):
+
+```
+cargo install --path . --locked
+```
+
+Tamper-resistant (root-owned binary, recommended): anything running as you can overwrite a binary in `~/.cargo/bin`
+(or in a user-writable `/usr/local/bin`), and a swapped binary could skip the confirmation prompt.
+
+```
+cargo build --release
+sudo install -m 755 -o root -g wheel target/release/ssh-vault /usr/local/bin/ssh-vault
+```
+
+Check that nothing earlier on your `PATH` shadows it (`which -a ssh-vault`), and remove any `~/.cargo/bin/ssh-vault` copy.
+This raises the bar against casual or accidental tampering; it is not a defense against root or a fully compromised account.
+Do not reinstall or move the binary while a vault session is open (the agent calls it for confirmation prompts).
+
 ## Setup checklist
 
 1. `ssh-vault doctor`, then fix what it reports.
