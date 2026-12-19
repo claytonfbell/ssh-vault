@@ -111,7 +111,7 @@ pub fn enforce(p: &Paths) -> Result<()> {
 
     let failures = apply_fix(&v);
     for f in &failures {
-        output::status(Level::Failure, format!("could not fix {f}"));
+        output::status(Level::Failure, format!("Could not fix {f}"));
     }
     let remaining = scan(p);
     if remaining.is_empty() {

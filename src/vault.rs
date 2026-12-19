@@ -28,7 +28,7 @@ pub fn find_mount(p: &Paths) -> Result<Option<Mount>> {
         .output()
         .context("failed to run hdiutil info")?;
     if !out.status.success() {
-        bail!("hdiutil info failed");
+        bail!("`hdiutil info` failed");
     }
     let v = plist::Value::from_reader(Cursor::new(out.stdout)).context("bad hdiutil plist")?;
     let images = v
@@ -103,7 +103,7 @@ pub fn create(p: &Paths, size_mb: u64) -> Result<()> {
         }
     }
     if !out.status.success() {
-        bail!("hdiutil create failed");
+        bail!("`hdiutil create` failed");
     }
     Ok(())
 }

@@ -21,9 +21,9 @@ impl Level {
     fn icon(self) -> &'static str {
         match self {
             Self::Success => "✅",
-            Self::Info => "ℹ️",
+            Self::Info => "🔵",
             Self::Timer => "🕒",
-            Self::Warning => "⚠️",
+            Self::Warning => "🟡",
             Self::Failure => "❌",
             Self::Locked => "🔒",
         }
@@ -101,8 +101,20 @@ pub fn section(title: &str) {
     println!("\n{}", paint_stdout(&heading, BRIGHT_CYAN));
 }
 
+fn capitalize_first(message: &str) -> String {
+    let mut chars = message.chars();
+    match chars.next() {
+        Some(first) if first.is_lowercase() => first.to_uppercase().chain(chars).collect(),
+        _ => message.to_owned(),
+    }
+}
+
 pub fn error(message: impl Display) {
-    eprintln!("{} {}", paint_stderr("❌ error:", RED), message);
+    eprintln!(
+        "{} {}",
+        paint_stderr("❌ Error:", RED),
+        capitalize_first(&message.to_string())
+    );
 }
 
 #[cfg(test)]
@@ -125,6 +137,14 @@ mod tests {
     #[test]
     fn timer_status_uses_a_clock() {
         assert_eq!(Level::Timer.icon(), "🕒");
+    }
+
+    #[test]
+    fn capitalize_first_uppercases_only_a_leading_lowercase_letter() {
+        assert_eq!(capitalize_first("a vault exists"), "A vault exists");
+        assert_eq!(capitalize_first("`hdiutil` failed"), "`hdiutil` failed");
+        assert_eq!(capitalize_first("Already capitalized"), "Already capitalized");
+        assert_eq!(capitalize_first(""), "");
     }
 
     #[test]

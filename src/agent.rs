@@ -43,7 +43,7 @@ pub fn start(p: &Paths, ttl_secs: u64) -> Result<u32> {
         std::thread::sleep(Duration::from_millis(100));
     }
     terminate(pid, "ssh-agent");
-    bail!("ssh-agent did not create its socket")
+    bail!("the ssh-agent did not create its socket")
 }
 
 /// Loads all keys in one ssh-add call so a shared passphrase is asked for once.

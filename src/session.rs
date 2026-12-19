@@ -61,7 +61,7 @@ pub fn open(p: &Paths, ttl: &str, o: OpenOpts) -> Result<()> {
     if let Some(s) = state::read(p).unwrap_or(None) {
         if session_is_live(p, &s) {
             bail!(
-                "already open, closes in {}. Run `ssh-vault close` first.",
+                "Already open, closes in {}. Run `ssh-vault close` first.",
                 fmt_duration(s.expires_at - now())
             );
         }
@@ -282,11 +282,11 @@ pub fn close(p: &Paths, o: &CloseOpts) -> Result<()> {
             if !who.is_empty() {
                 output::status(
                     output::Level::Warning,
-                    format!("in use by: {}", who.join(", ")),
+                    format!("In use by: {}", who.join(", ")),
                 );
             }
             if o.graceful {
-                bail!("{e}\nthe auto-lock timer is still running; retry without --graceful to force");
+                bail!("{e}\nThe auto-lock timer is still running; retry without --graceful to force");
             }
             forced = true;
             if let Some(t) = &target {
@@ -344,51 +344,51 @@ pub fn status(p: &Paths) -> Result<()> {
                 } else {
                     output::Level::Warning
                 },
-                "state",
+                "State",
                 if live {
-                    "OPEN"
+                    "Open"
                 } else {
-                    "STALE (run `ssh-vault close`)"
+                    "Stale (run `ssh-vault close`)"
                 },
             );
-            output::field("locks in", fmt_duration(left));
+            output::field("Locks in", fmt_duration(left));
             output::field(
-                "mode",
+                "Mode",
                 if s.agent_pid.is_some() {
-                    "mount + dedicated agent"
+                    "Mount + dedicated agent"
                 } else {
-                    "mount only"
+                    "Mount only"
                 },
             );
             if !s.keys.is_empty() {
-                output::field("keys", s.keys.join(", "));
+                output::field("Keys", s.keys.join(", "));
             }
         }
         None if mount.is_some() => output::field_status(
             output::Level::Warning,
-            "state",
-            "MOUNTED without a session (run `ssh-vault close`)",
+            "State",
+            "Mounted without a session (run `ssh-vault close`)",
         ),
-        None => output::field_status(output::Level::Locked, "state", "CLOSED"),
+        None => output::field_status(output::Level::Locked, "State", "Closed"),
     }
     output::field(
-        "vault",
+        "Vault",
         match &mount {
             Some(m) => format!(
-                "mounted at {}",
+                "Mounted at {}",
                 m.mountpoint.as_deref().unwrap_or(Path::new("?")).display()
             ),
-            None => "not mounted".into(),
+            None => "Not mounted".into(),
         },
     );
     if st.as_ref().is_some_and(|s| s.agent_pid.is_some()) {
         let live = agent::socket_is_live(p);
         output::field(
-            "socket",
+            "Socket",
             format!(
                 "{} ({} {})",
                 p.sock.display(),
-                if live { "✅" } else { "⚠️" },
+                if live { "✅" } else { "🟡" },
                 if live { "listening" } else { "absent" }
             ),
         );

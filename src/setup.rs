@@ -164,9 +164,9 @@ fn require_vault_image(p: &Paths) -> Result<()> {
 
 fn require_vault_base(p: &Paths) -> Result<()> {
     let md = std::fs::symlink_metadata(&p.base)
-        .with_context(|| format!("ssh-vault directory is missing at {}", p.base.display()))?;
+        .with_context(|| format!("the ssh-vault directory is missing at {}", p.base.display()))?;
     if md.file_type().is_symlink() || !md.is_dir() {
-        bail!("ssh-vault path at {} must be a regular directory", p.base.display());
+        bail!("the ssh-vault path at {} must be a regular directory", p.base.display());
     }
     Ok(())
 }
@@ -485,7 +485,7 @@ pub fn migrate(p: &Paths, dry_run: bool, default_keys: Vec<String>) -> Result<()
             }
             let _ = std::fs::remove_dir_all(&p.image);
             let e = r.err().or(d.err()).unwrap();
-            bail!("{e}\nmigration aborted; your original {} is untouched", p.ssh_dir.display());
+            bail!("{e}\nMigration aborted; your original {} is untouched", p.ssh_dir.display());
         }
     };
 
@@ -509,10 +509,10 @@ pub fn migrate(p: &Paths, dry_run: bool, default_keys: Vec<String>) -> Result<()
         format!("{} is now an empty locked folder", p.ssh_dir.display()),
     );
     output::section("Next steps (not done automatically)");
-    println!("  1. ssh-vault open --key <name>, test an ssh login, then ssh-vault close");
-    println!("  2. remove `UseKeychain yes` from the vaulted config; run `ssh-add -D` on your regular agents");
-    println!("  3. add `eval \"$(ssh-vault env)\"` to your shell profile");
-    println!("  4. when satisfied, handle {} and other plaintext copies (see `ssh-vault doctor`)", backup.display());
+    println!("  1. Run `ssh-vault open --key <name>`, test an SSH login, then run `ssh-vault close`");
+    println!("  2. Remove `UseKeychain yes` from the vaulted config; run `ssh-add -D` on your regular agents");
+    println!("  3. Add `eval \"$(ssh-vault env)\"` to your shell profile");
+    println!("  4. When satisfied, handle {} and other plaintext copies (see `ssh-vault doctor`)", backup.display());
     Ok(())
 }
 

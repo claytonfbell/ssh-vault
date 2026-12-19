@@ -43,14 +43,14 @@ fn has_no_passphrase(p: &Paths, key: &Path) -> bool {
 fn check_permissions(p: &Paths, r: &mut Report) {
     let v = permissions::scan(p);
     if v.is_empty() {
-        r.ok("permissions on ~/.ssh-vault, ~/.ssh and private keys are compliant");
+        r.ok("Permissions on ~/.ssh-vault, ~/.ssh and private keys are compliant");
         return;
     }
     for x in &v {
         r.fail(x.describe());
     }
     r.info(format!(
-        "ssh-vault refuses to run until fixed; fix with `{}` or run any ssh-vault command from a terminal to be offered a fix",
+        "Permissions must be fixed before ssh-vault will run; fix with `{}` or run any ssh-vault command from a terminal to be offered a fix",
         permissions::fix_command(&v)
     ));
 }
@@ -80,7 +80,7 @@ fn check_agents(p: &Paths, r: &mut Report) {
                     })
                     .collect();
                 r.warn(format!(
-                    "agent {} holds {} identit{}: {}  (clear with `SSH_AUTH_SOCK={} ssh-add -D`)",
+                    "Agent {} holds {} identit{}: {}  (clear with `SSH_AUTH_SOCK={} ssh-add -D`)",
                     s.display(),
                     lines.len(),
                     if lines.len() == 1 { "y" } else { "ies" },
@@ -88,8 +88,8 @@ fn check_agents(p: &Paths, r: &mut Report) {
                     s.display()
                 ));
             }
-            Ok(o) if o.status.code() == Some(1) => r.ok(format!("agent {} holds no identities", s.display())),
-            _ => r.info(format!("agent socket {} is not reachable", s.display())),
+            Ok(o) if o.status.code() == Some(1) => r.ok(format!("Agent {} holds no identities", s.display())),
+            _ => r.info(format!("Agent socket {} is not reachable", s.display())),
         }
     }
 }
@@ -115,7 +115,7 @@ fn check_config(p: &Paths, r: &mut Report) {
         }
     }
     if !hit {
-        r.ok("ssh config has no auto-loading or agent-override directives");
+        r.ok("SSH config has no auto-loading or agent-override directives");
     }
 }
 
@@ -170,10 +170,10 @@ fn check_plaintext_copies(p: &Paths, r: &mut Report) {
     }
     found.sort();
     if found.is_empty() {
-        r.ok("no plaintext key copies at the top level of your home folder");
+        r.ok("No plaintext key copies at the top level of your home folder");
     }
     for f in found {
-        r.warn(format!("possible plaintext key material outside the vault: {}", f.display()));
+        r.warn(format!("Possible plaintext key material outside the vault: {}", f.display()));
     }
 }
 
@@ -187,14 +187,14 @@ pub fn run(p: &Paths) -> Result<()> {
     }
 
     if p.image.exists() {
-        r.ok(format!("vault image present: {}", p.image.display()));
+        r.ok(format!("Vault image present: {}", p.image.display()));
     } else {
-        r.warn("no vault image: run `ssh-vault init` for a fresh vault or `ssh-vault migrate --dry-run` to protect existing ~/.ssh");
+        r.warn("No vault image: run `ssh-vault init` for a fresh vault or `ssh-vault migrate --dry-run` to protect existing ~/.ssh");
     }
     let mount = vault::find_mount(p)?;
     match (std::fs::symlink_metadata(&p.ssh_dir), &mount) {
         (Err(_), _) => r.info(format!("{} does not exist", p.ssh_dir.display())),
-        (Ok(_), Some(_)) => r.info("vault is mounted (open session)"),
+        (Ok(_), Some(_)) => r.info("Vault is mounted (open session)"),
         (Ok(m), None) if m.is_dir() && is_empty_dir(&p.ssh_dir)? => {
             r.ok(format!("{} is empty (closed)", p.ssh_dir.display()))
         }
@@ -205,8 +205,8 @@ pub fn run(p: &Paths) -> Result<()> {
     }
     if let Ok(Some(s)) = state::read(p) {
         r.info(match s.agent_pid {
-            Some(a) => format!("session state present, agent pid {a}"),
-            None => "session state present (mount only)".to_string(),
+            Some(a) => format!("Session state present, agent pid {a}"),
+            None => "Session state present (mount only)".to_string(),
         });
     }
 

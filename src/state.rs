@@ -70,7 +70,7 @@ pub fn clear(p: &Paths) {
 
 pub fn read_config(p: &Paths) -> Result<Config> {
     match std::fs::read(&p.config) {
-        Ok(b) => serde_json::from_slice(&b).context("config.json is invalid"),
+        Ok(b) => serde_json::from_slice(&b).context("`config.json` is invalid"),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(e.into()),
     }

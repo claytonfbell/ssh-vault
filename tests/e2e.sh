@@ -65,7 +65,7 @@ run_pty "$BIN" status >/dev/null 2>&1; FIX_RC=$?
 check "accepting the fix lets the command run" test $FIX_RC -eq 0
 check "fix tightened the key" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 600"
 check "fix tightened ~/.ssh" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh')\" = 700"
-check "doctor reports compliant permissions" bash -c "'$BIN' doctor | grep -q 'permissions on .* are compliant'"
+check "doctor reports compliant permissions" bash -c "'$BIN' doctor | grep -q 'Permissions on .* are compliant'"
 
 echo "== migrate"
 check "dry-run changes nothing" bash -c "'$BIN' migrate --dry-run && test ! -e '$HOME/.ssh-vault/vault.sparsebundle'"
@@ -87,7 +87,7 @@ check "password is not echoed by open" bash -c '! printf "%s" "$1" | grep -q "$2
 check "vault mounted at ~/.ssh: key visible" test -f "$HOME/.ssh/id_plain"
 check "mode preserved" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/id_plain')\" = 600"
 check "no agent started" not test -e "$HOME/.ssh-vault/agent.sock"
-check "status says OPEN, mount only" bash -c "'$BIN' status | grep -q 'OPEN' && '$BIN' status | grep -q 'mount only'"
+check "status says Open, Mount only" bash -c "'$BIN' status | grep -q 'Open' && '$BIN' status | grep -q 'Mount only'"
 check "open twice refused" not run_pty "$BIN" open
 
 echo "== changes made while open persist across close/open"
@@ -123,7 +123,7 @@ check "...and keeps the timer + state (still protected)" test -f "$HOME/.ssh-vau
 check "...and the vault is still mounted" test -f "$HOME/.ssh/id_plain"
 COUT=$("$BIN" close 2>&1); CRC=$?
 check "default close forces it shut" test $CRC -eq 0
-check "close names what was holding it" bash -c 'printf "%s" "$1" | grep -q "in use by"' _ "$COUT"
+check "close names what was holding it" bash -c 'printf "%s" "$1" | grep -q "In use by"' _ "$COUT"
 check "no deprecation warning from close" bash -c '! printf "%s" "$1" | grep -qi deprecated' _ "$COUT"
 check "~/.ssh is empty again" bash -c "test -z \"\$(ls -A '$HOME/.ssh')\""
 check "state cleared" not test -e "$HOME/.ssh-vault/state.json"
