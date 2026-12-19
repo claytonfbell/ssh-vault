@@ -63,6 +63,19 @@ check "no agent started" not test -e "$HOME/.ssh-vault/agent.sock"
 check "status says OPEN, mount only" bash -c "'$BIN' status | grep -q 'OPEN' && '$BIN' status | grep -q 'mount only'"
 check "open twice refused" not run_pty "$BIN" open
 
+echo "== changes made while open persist across close/open"
+echo "persisted-content" > "$HOME/.ssh/newfile"
+echo "# added while open" >> "$HOME/.ssh/config"
+mkdir "$HOME/.ssh/subdir" && echo nested > "$HOME/.ssh/subdir/n.txt"
+chmod 640 "$HOME/.ssh/newfile"
+"$BIN" close >/dev/null 2>&1
+check "closed: new file not visible" not test -e "$HOME/.ssh/newfile"
+run_pty "$BIN" open --ttl 60s >/dev/null 2>&1
+check "new file persisted" bash -c "test \"\$(cat '$HOME/.ssh/newfile')\" = persisted-content"
+check "edit to existing file persisted" bash -c "tail -1 '$HOME/.ssh/config' | grep -q 'added while open'"
+check "new directory persisted" bash -c "test \"\$(cat '$HOME/.ssh/subdir/n.txt')\" = nested"
+check "permissions persisted" bash -c "test \"\$(stat -f %Lp '$HOME/.ssh/newfile')\" = 640"
+
 echo "== close evicts vault keys from regular agents"
 "$BIN" close >/dev/null 2>&1
 /usr/bin/ssh-agent -a "$HOME/reg.sock" >/dev/null
