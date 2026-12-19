@@ -1,6 +1,7 @@
 mod agent;
 mod askpass;
 mod doctor;
+mod output;
 mod session;
 mod setup;
 mod state;
@@ -8,11 +9,23 @@ mod util;
 mod vault;
 
 use anyhow::Result;
+use clap::builder::styling::{AnsiColor, Color, Style, Styles};
 use clap::{Parser, Subcommand};
 use util::{Paths, DEFAULT_TTL};
 
+const HELP_STYLES: Styles = Styles::styled()
+    .header(Style::new().fg_color(Some(Color::Ansi(AnsiColor::Cyan))).bold())
+    .usage(Style::new().fg_color(Some(Color::Ansi(AnsiColor::Magenta))).bold())
+    .literal(Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green))).bold())
+    .placeholder(Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))));
+
 #[derive(Parser)]
-#[command(name = "ssh-vault", version, about = "Keep ~/.ssh in an encrypted image that is only open for a short, explicit window")]
+#[command(
+    name = "ssh-vault",
+    version,
+    about = "Keep ~/.ssh in an encrypted image that is only open for a short, explicit window",
+    styles = HELP_STYLES
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -35,7 +48,16 @@ enum Cmd {
         #[arg(long = "default-key")]
         default_keys: Vec<String>,
     },
-    /// Mount the vault at ~/.ssh until the timer expires or you run `close`
+    /// Restore the vault to ~/.ssh and remove the encrypted bundle after verification
+    MigrateBack {
+        /// Show what would be restored without changing files
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip the final confirmation (still prompts for the vault password)
+        #[arg(long)]
+        yes: bool,
+    },
+    /// 🔓 Mount the vault at ~/.ssh until the timer expires or you run `close`
     Open {
         /// How long it stays open (10s to 8h)
         #[arg(long, default_value = DEFAULT_TTL)]
@@ -53,7 +75,7 @@ enum Cmd {
         #[arg(long)]
         no_keychain: bool,
     },
-    /// Unmount the vault, stop any agent, and remove its keys from your regular agents
+    /// 🔒 Unmount the vault, stop any agent, and remove its keys from your regular agents
     Close {
         /// Skip the retries and force the unmount immediately
         #[arg(long)]
@@ -89,7 +111,7 @@ fn main() {
         std::process::exit(askpass::run());
     }
     if let Err(e) = run() {
-        eprintln!("error: {e:#}");
+        output::error(format!("{e:#}"));
         std::process::exit(1);
     }
 }
@@ -101,6 +123,7 @@ fn run() -> Result<()> {
         Cmd::Doctor => doctor::run(&p),
         Cmd::Init { default_keys } => setup::init(&p, default_keys),
         Cmd::Migrate { dry_run, default_keys } => setup::migrate(&p, dry_run, default_keys),
+        Cmd::MigrateBack { dry_run, yes } => setup::migrate_back(&p, dry_run, yes),
         Cmd::Open { ttl, agent, keys, all, no_keychain } => {
             session::open(&p, &ttl, session::OpenOpts { keys, all, agent, no_keychain })
         }

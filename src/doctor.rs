@@ -1,5 +1,5 @@
 use crate::util::*;
-use crate::{state, vault};
+use crate::{output, state, vault};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -12,18 +12,18 @@ struct Report {
 
 impl Report {
     fn ok(&self, m: impl AsRef<str>) {
-        println!("[ ok ] {}", m.as_ref());
+        output::status(output::Level::Success, m.as_ref());
     }
     fn info(&self, m: impl AsRef<str>) {
-        println!("[info] {}", m.as_ref());
+        output::status(output::Level::Info, m.as_ref());
     }
     fn warn(&mut self, m: impl AsRef<str>) {
         self.warn += 1;
-        println!("[warn] {}", m.as_ref());
+        output::status(output::Level::Warning, m.as_ref());
     }
     fn fail(&mut self, m: impl AsRef<str>) {
         self.fail += 1;
-        println!("[FAIL] {}", m.as_ref());
+        output::status(output::Level::Failure, m.as_ref());
     }
 }
 
@@ -164,6 +164,7 @@ fn check_plaintext_copies(p: &Paths, r: &mut Report) {
 
 pub fn run(p: &Paths) -> Result<()> {
     let mut r = Report::default();
+    output::section("SSH Vault doctor");
 
     match command(FDESETUP, p).arg("status").output() {
         Ok(o) if String::from_utf8_lossy(&o.stdout).contains("FileVault is On") => r.ok("FileVault is on"),
@@ -173,7 +174,7 @@ pub fn run(p: &Paths) -> Result<()> {
     if p.image.exists() {
         r.ok(format!("vault image present: {}", p.image.display()));
     } else {
-        r.warn("no vault yet: run `ssh-vault migrate --dry-run`, then `migrate`");
+        r.warn("no vault image: run `ssh-vault init` for a fresh vault or `ssh-vault migrate --dry-run` to protect existing ~/.ssh");
     }
     let mount = vault::find_mount(p)?;
     match (std::fs::symlink_metadata(&p.ssh_dir), &mount) {
@@ -199,9 +200,14 @@ pub fn run(p: &Paths) -> Result<()> {
     check_keys(p, &mut r);
     check_plaintext_copies(p, &mut r);
 
-    println!("\n{} warning(s), {} failure(s)", r.warn, r.fail);
+    let summary = format!("{} warning(s), {} failure(s)", r.warn, r.fail);
     if r.fail > 0 {
+        output::status(output::Level::Failure, summary);
         std::process::exit(1);
+    } else if r.warn > 0 {
+        output::status(output::Level::Warning, summary);
+    } else {
+        output::status(output::Level::Success, format!("Audit clear: {summary}"));
     }
     Ok(())
 }

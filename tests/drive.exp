@@ -4,6 +4,10 @@ set timeout 60
 spawn {*}$argv
 expect {
   -re {[Pp]assword|passphrase|Passphrase} { send "$env(E2E_PW)\r"; exp_continue }
+  -re {Type 'yes' to restore} {
+    if {[info exists env(E2E_CONFIRM)]} { send "$env(E2E_CONFIRM)\r" } else { send "yes\r" }
+    exp_continue
+  }
   eof
 }
 catch wait result

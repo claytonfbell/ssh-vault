@@ -2,7 +2,7 @@
 
 Keep `~/.ssh` (keys, config, known_hosts) inside an AES-256 encrypted disk image that is **closed by default**.
 
-```
+```bash
 ssh-vault open     # asks for the vault password, mounts the image at ~/.ssh
 ssh-vault close    # unmounts it; ~/.ssh is empty again
 ```
@@ -13,92 +13,145 @@ automatically. macOS only; uses Apple's `hdiutil`, `ssh-agent`, `ssh-add` by abs
 
 ## How it works
 
-| State | `~/.ssh` | keys |
-|---|---|---|
-| closed | empty, mode 0500 | not reachable |
-| open | the vault, mounted there | normal ssh behaviour |
+| State  | `~/.ssh`         | Key access          |
+|--------|------------------|---------------------|
+| closed | Empty, mode 0500 | Not reachable       |
+| open   | Vault mounted    | Normal SSH behavior |
 
-* The vault lives at `~/.ssh-vault/vault.sparsebundle`. Its password is never stored (not in Keychain, not in args or env).
-* A background watchdog (own session) closes everything at expiry, using the wall clock so sleep does not extend the window.
-* `close` is meant to always close: it removes the vault's keys from your regular ssh-agents, tries a normal unmount,
-  and if something is still using the vault (a shell `cd`'d into `~/.ssh`, an editor, ...) it lists those processes and
-  forces the unmount. Use `--graceful` to refuse instead of forcing. The timer is only cancelled once the vault is really
-  unmounted, so a busy vault can never be left open without a timer. The watchdog also forces at expiry.
-* `open`, `init` and `migrate` refuse to run without an interactive terminal, so a background process or AI agent cannot unlock the vault by itself.
+* **Vault and password:** The encrypted image lives at `~/.ssh-vault/vault.sparsebundle`. The
+  password is never stored—not in Keychain, command-line arguments, or the environment.
+* **Automatic locking:** A watchdog runs in its own session and closes the vault at expiry. It
+  uses the wall clock, so sleep does not extend the open window.
+* **Reliable close:** `close` removes the vault's keys from regular SSH agents and tries a normal
+  unmount. If a process is still using the vault (for example, a shell in `~/.ssh` or an editor),
+  it lists the blockers and forces the unmount. Use `--graceful` to refuse instead. The timer is
+  canceled only after the vault is unmounted; the watchdog also forces a close at expiry.
+* **Interactive unlock:** `open`, `init`, `migrate`, and `migrate-back` require an interactive
+  terminal, so a background process or AI agent cannot unlock the vault by itself.
 
-## Optional: dedicated agent with confirm-per-use
+## Optional: confirm-per-use agent
 
-`ssh-vault open --agent` (or `--key NAME`, `--all`) also starts a private `ssh-agent` on `~/.ssh-vault/agent.sock`
-that asks for confirmation (a native macOS dialog) on every key use and drops the keys at expiry. Point `SSH_AUTH_SOCK`
-at it (`eval "$(ssh-vault env)"`) for the processes you want to use it; it does not stop programs that read key files directly.
+`ssh-vault open --agent` (or `--key NAME`, `--all`) starts a private `ssh-agent` at
+`~/.ssh-vault/agent.sock`. It asks for confirmation in a native macOS dialog every time a key is
+used and drops the keys at expiry.
 
-Which keys it loads: `--key` names if given; else `--all`; else `default_keys` from `~/.ssh-vault/config.json`; else every
-private key found at the top level of the vault. All keys go to one `ssh-add` call; a key that fails to load is reported
-and skipped. Keys are loaded with `--apple-use-keychain`, so a passphrase is asked for once per key and then comes from
-your Keychain (opt out with `--no-keychain` or `"keychain": false`). Set `"agent": true` in config.json to make agent mode the default.
+Point `SSH_AUTH_SOCK` at the private agent for the processes that should use it:
+
+```bash
+eval "$(ssh-vault env)"
+```
+
+The agent does not prevent programs from reading key files directly. Key selection takes precedence
+in this order: `--key`, `--all`, `default_keys` from `~/.ssh-vault/config.json`, then every private
+key at the top level of the vault. Keys are loaded in one `ssh-add` call; failures are reported and
+skipped. By default, passphrases are requested once per key and stored in Keychain (`--no-keychain`
+or `"keychain": false` opts out). Set `"agent": true` in `config.json` to make agent mode the
+default.
 
 ## Commands
 
-```
-ssh-vault doctor                 read-only audit (agents holding keys, UseKeychain, plaintext copies, unprotected keys)
-ssh-vault migrate --dry-run      show what would move
-ssh-vault migrate                copy ~/.ssh into a new vault, verify (sha256, mode, symlinks), set the original aside
-ssh-vault init                   create an empty vault instead (fresh setup)
-ssh-vault open [--ttl 10m]       mount the vault at ~/.ssh
-ssh-vault open --agent [--key NAME]... [--all] [--no-keychain]   also start the confirm-per-use agent
-ssh-vault status
-ssh-vault close [--force | --graceful]
-ssh-vault env                    prints: export SSH_AUTH_SOCK="~/.ssh-vault/agent.sock" (agent mode only)
-```
+| Command                            | Purpose                                                     |
+|------------------------------------|-------------------------------------------------------------|
+| `ssh-vault doctor`                 | Audit agents, SSH config, plaintext copies, and key safety. |
+| `ssh-vault migrate --dry-run`      | Preview migration of `~/.ssh`.                              |
+| `ssh-vault migrate`                | Copy and verify `~/.ssh`; keep the original as backup.      |
+| `ssh-vault migrate-back --dry-run` | Preview restoring the vault to `~/.ssh`.                    |
+| `ssh-vault migrate-back [--yes]`   | Restore `~/.ssh` and remove the vault after verification.   |
+| `ssh-vault init`                   | Create an empty vault.                                      |
+| `ssh-vault open [--ttl 10m]`       | Mount the vault at `~/.ssh`.                                |
+| `ssh-vault open --agent`           | Start a confirm-per-use agent.                              |
+| `ssh-vault status`                 | Show whether the vault is open.                             |
+| `ssh-vault close`                  | Close the vault; optionally use `--force` or `--graceful`.  |
+| `ssh-vault env`                    | Print the agent-mode `SSH_AUTH_SOCK` export.                |
 
-`--ttl` accepts `90s`, `10m`, `1h` (10 s to 8 h).
+`--ttl` accepts values such as `90s`, `10m`, and `1h` (from 10 seconds to 8 hours).
 
 ## Install
 
-Quick (per-user; `~/.cargo/bin` must be on your `PATH`):
+### Per-user install
 
-```
+Quick to install; `~/.cargo/bin` must be on your `PATH`:
+
+```bash
 cargo install --path . --locked
 ```
 
-Tamper-resistant (root-owned binary, recommended): anything running as you can overwrite a binary in `~/.cargo/bin`
-(or in a user-writable `/usr/local/bin`), and a swapped binary could skip the confirmation prompt.
+### Root-owned install (recommended)
 
-```
+Anything running as you can overwrite a binary in `~/.cargo/bin` or a user-writable
+`/usr/local/bin`. A replaced binary could skip the confirmation prompt, so install a root-owned
+copy:
+
+```bash
 cargo build --release
 sudo install -m 755 -o root -g wheel target/release/ssh-vault /usr/local/bin/ssh-vault
 ```
 
-Check that nothing earlier on your `PATH` shadows it (`which -a ssh-vault`), and remove any `~/.cargo/bin/ssh-vault` copy.
-This raises the bar against casual or accidental tampering; it is not a defense against root or a fully compromised account.
-Do not reinstall or move the binary while a vault session is open (agent mode calls it for confirmation prompts).
+Check that nothing earlier on your `PATH` shadows it with `which -a ssh-vault`, and remove any
+`~/.cargo/bin/ssh-vault` copy. A root-owned binary raises the bar against casual or accidental
+tampering, but does not defend against root or a fully compromised account. Do not reinstall or
+move the binary while a vault session is open; agent mode calls it for confirmation prompts.
 
 ## Setup checklist
 
-1. `ssh-vault doctor`, then fix what it reports.
-2. `ssh-vault migrate --dry-run`, then `ssh-vault migrate`. The original is renamed `~/.ssh.pre-vault-<unix time>` and is never deleted by this tool.
-3. Test: `ssh-vault open`, ssh somewhere, `ssh-vault close`.
-4. Deal with the backup and any plaintext copies `doctor` finds (old archives, keys in your home folder, backups).
-5. Optionally clear regular agents (`ssh-add -D`) once; after that `close` keeps them clean.
+1. Run `ssh-vault doctor` and fix anything it reports.
+2. Preview with `ssh-vault migrate --dry-run`, then run `ssh-vault migrate`. The original becomes
+   `~/.ssh.pre-vault-<unix time>` and is never deleted by this tool.
+3. Test the setup: run `ssh-vault open`, make an SSH connection, then run `ssh-vault close`.
+4. Review the backup and any plaintext copies reported by `doctor` (such as old archives or keys
+   elsewhere in your home folder).
+5. Optionally clear regular agents once with `ssh-add -D`; after that, `close` keeps them clean.
+
+## Leaving ssh-vault
+
+1. Preview the restore:
+
+   ```bash
+   ssh-vault migrate-back --dry-run
+   ```
+
+   This mounts the vault to inspect its contents, so it still requires an interactive terminal and
+   the vault password. It makes no lasting changes.
+
+2. Restore the files:
+
+   ```bash
+   ssh-vault migrate-back
+   ```
+
+   The command verifies the copied contents, modes, and symlinks, then asks you to type `yes`
+   before deleting the encrypted sparse bundle. `--yes` skips only this final confirmation; it does
+   not bypass the terminal or password prompts.
+
+> **Safety and cleanup:** `~/.ssh` must exist as an empty directory, and the vault must be closed
+> with no dedicated-agent socket remaining. The command will not merge files. It skips the agent
+> directory and macOS volume metadata, removes vault-owned config, state, and socket files, and
+> removes `~/.ssh-vault` only if it is empty.
+>
+> Existing `~/.ssh.pre-vault-*` backups are never touched; review and handle those plaintext copies
+> separately. If you added `eval "$(ssh-vault env)"` to your shell profile, remove it.
 
 ## Limits (read these)
 
-* While open, any process running as you can read the mounted files, and (with `UseKeychain yes`) use the Keychain-stored
-  passphrases. The protection is that the window is short and explicit; use passphrases on every key and keep the
-  window small.
-* Closing does not end SSH sessions that are already established, and it cannot revoke a key you loaded into an agent
-  that is not reachable (other users, other sessions with their own agent socket).
-* `close` forcing the unmount can interrupt a program that is mid-write inside the vault (rare: config/known_hosts updates).
-* A same-user process can still replace this binary or your shell profile; this is not a defense against root or a fully compromised account.
-* Mounting and unmounting use `diskutil image attach` / `diskutil eject` (Apple deprecated the `hdiutil` equivalents).
-  Creating the sparse-bundle image (`init`/`migrate`, one time) still uses `hdiutil create` because `diskutil image create`
-  cannot make sparse bundles; its deprecation notice is hidden.
+* **While open:** Any process running as you can read the mounted files and, with `UseKeychain yes`,
+  use Keychain-stored passphrases. Keep the open window short and use passphrases on every key.
+* **Existing sessions and agents:** Closing does not end established SSH sessions or revoke keys
+  held by an agent the tool cannot reach (for example, another user's agent or another session's
+  socket).
+* **Forced close:** Forcing an unmount can interrupt a program writing inside the vault, such as an
+  update to `config` or `known_hosts`.
+* **Same-user tampering:** A process running as you can still replace this binary or your shell
+  profile. This is not a defense against root or a fully compromised account.
+* **macOS tools:** Mounting and unmounting use `diskutil image attach` and `diskutil eject` (Apple
+  deprecated the `hdiutil` equivalents). Creating a sparse bundle for `init` or `migrate` still
+  uses `hdiutil create`, because `diskutil image create` cannot create sparse bundles; its
+  deprecation notice is hidden.
 
 ## Development
 
-```
-cargo test            # unit tests
-cargo build && ./tests/e2e.sh   # end-to-end in a throwaway HOME (needs /usr/bin/expect); never touches your real ~/.ssh
+```bash
+cargo test
+cargo build && ./tests/e2e.sh  # Uses a throwaway HOME; needs /usr/bin/expect
 ```
 
 Debug builds only honor `SSH_VAULT_TEST_ASKPASS` (allow/deny) and `SSH_VAULT_ALLOW_NO_TTY`; release builds ignore both.

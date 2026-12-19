@@ -1,5 +1,5 @@
 use crate::util::*;
-use crate::{agent, state, vault};
+use crate::{agent, output, state, vault};
 use anyhow::{bail, Context, Result};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -65,7 +65,7 @@ pub fn open(p: &Paths, ttl: &str, o: OpenOpts) -> Result<()> {
                 fmt_duration(s.expires_at - now())
             );
         }
-        println!("cleaning up a stale session...");
+        output::status(output::Level::Info, "Cleaning up a stale session...");
         close(p, &CloseOpts { force_now: false, graceful: false })?;
     }
     if vault::find_mount(p)?.is_some() {
@@ -137,7 +137,10 @@ pub fn open(p: &Paths, ttl: &str, o: OpenOpts) -> Result<()> {
         if !agent_mode {
             return Ok((expires_at, None));
         }
-        println!("loading {} key(s): {}", keys.len(), keys.join(", "));
+        output::status(
+            output::Level::Info,
+            format!("Loading {} key(s): {}", keys.len(), keys.join(", ")),
+        );
         let paths: Vec<_> = keys.iter().map(|k| p.ssh_dir.join(k)).collect();
         let all_ok = agent::add_keys(p, &paths, ttl_secs, keychain)?;
         let loaded = agent::loaded_comments(p);
@@ -149,21 +152,36 @@ pub fn open(p: &Paths, ttl: &str, o: OpenOpts) -> Result<()> {
 
     match result {
         Ok((_, loaded)) => {
-            println!("vault mounted at {}", p.ssh_dir.display());
+            output::status(
+                output::Level::Success,
+                format!("Vault mounted at {}", p.ssh_dir.display()),
+            );
             if let Some((loaded, all_ok)) = loaded {
                 if !all_ok {
-                    println!("warning: some keys failed to load (wrong passphrase or unsupported format)");
+                    output::status(
+                        output::Level::Warning,
+                        "Some keys failed to load (wrong passphrase or unsupported format)",
+                    );
                 }
-                println!(
-                    "loaded {} identit{} into {}: {}",
-                    loaded.len(),
-                    if loaded.len() == 1 { "y" } else { "ies" },
-                    p.sock.display(),
-                    loaded.join(", ")
+                output::status(
+                    output::Level::Success,
+                    format!(
+                        "Loaded {} identit{} into {}: {}",
+                        loaded.len(),
+                        if loaded.len() == 1 { "y" } else { "ies" },
+                        p.sock.display(),
+                        loaded.join(", ")
+                    ),
                 );
-                println!("each key use asks for confirmation");
+                output::status(output::Level::Info, "Each key use asks for confirmation");
             }
-            println!("locks automatically in {}; run `ssh-vault close` to lock now", fmt_duration(ttl_secs));
+            output::status(
+                output::Level::Info,
+                format!(
+                    "🕒 Locks automatically in {}; run `ssh-vault close` to lock now",
+                    fmt_duration(ttl_secs)
+                ),
+            );
             Ok(())
         }
         Err(e) => {
@@ -232,16 +250,19 @@ pub fn close(p: &Paths, o: &CloseOpts) -> Result<()> {
     if mount.is_some() {
         let n = evict_keys(p);
         if n > 0 {
-            println!("removed {n} vault key(s) from your regular ssh-agents");
+            output::status(
+                output::Level::Info,
+                format!("Removed {n} vault key(s) from your regular ssh-agents"),
+            );
         }
     }
     if let Some(a) = st.as_ref().and_then(|s| s.agent_pid) {
         if terminate(a, "ssh-agent") {
-            println!("stopped ssh-agent");
+            output::status(output::Level::Info, "Stopped ssh-agent");
         }
     }
     if std::fs::remove_file(&p.sock).is_ok() {
-        println!("removed agent socket");
+        output::status(output::Level::Info, "Removed agent socket");
     }
 
     if let Some(m) = &mount {
@@ -259,7 +280,10 @@ pub fn close(p: &Paths, o: &CloseOpts) -> Result<()> {
         if let Err(e) = first {
             let who = m.mountpoint.as_deref().map(|mp| blockers(p, mp)).unwrap_or_default();
             if !who.is_empty() {
-                println!("in use by: {}", who.join(", "));
+                output::status(
+                    output::Level::Warning,
+                    format!("in use by: {}", who.join(", ")),
+                );
             }
             if o.graceful {
                 bail!("{e}\nthe auto-lock timer is still running; retry without --graceful to force");
@@ -269,7 +293,11 @@ pub fn close(p: &Paths, o: &CloseOpts) -> Result<()> {
                 vault::detach(p, t, true)?;
             }
         }
-        println!("vault locked{}", if forced { " (forced)" } else { "" });
+        if forced {
+            output::status(output::Level::Warning, "🔒 Vault locked (forced)");
+        } else {
+            output::status(output::Level::Locked, "Vault locked");
+        }
     }
 
     if vault::find_mount(p)?.is_some() {
@@ -285,43 +313,85 @@ pub fn close(p: &Paths, o: &CloseOpts) -> Result<()> {
     if let Ok(rd) = std::fs::read_dir(&p.ssh_dir) {
         let left: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         if !left.is_empty() {
-            println!(
-                "warning: {} has files while closed (created by a program, not the vault): {}",
-                p.ssh_dir.display(),
-                left.join(", ")
+            output::status(
+                output::Level::Warning,
+                format!(
+                    "{} has files while closed (created by a program, not the vault): {}",
+                    p.ssh_dir.display(),
+                    left.join(", ")
+                ),
             );
         }
     }
-    println!("closed: vault not mounted, no agent");
+    output::status(
+        output::Level::Locked,
+        "Closed: vault not mounted, no agent",
+    );
     Ok(())
 }
 
 pub fn status(p: &Paths) -> Result<()> {
     let st = state::read(p)?;
     let mount = vault::find_mount(p)?;
+    output::section("Vault status");
     match &st {
         Some(s) => {
             let left = s.expires_at.saturating_sub(now());
             let live = session_is_live(p, s);
-            println!("state:    {}", if live { "OPEN" } else { "STALE (run `ssh-vault close`)" });
-            println!("locks in: {}", fmt_duration(left));
-            println!("mode:     {}", if s.agent_pid.is_some() { "mount + dedicated agent" } else { "mount only" });
+            output::field_status(
+                if live {
+                    output::Level::Success
+                } else {
+                    output::Level::Warning
+                },
+                "state",
+                if live {
+                    "OPEN"
+                } else {
+                    "STALE (run `ssh-vault close`)"
+                },
+            );
+            output::field("locks in", fmt_duration(left));
+            output::field(
+                "mode",
+                if s.agent_pid.is_some() {
+                    "mount + dedicated agent"
+                } else {
+                    "mount only"
+                },
+            );
             if !s.keys.is_empty() {
-                println!("keys:     {}", s.keys.join(", "));
+                output::field("keys", s.keys.join(", "));
             }
         }
-        None if mount.is_some() => println!("state:    MOUNTED without a session (run `ssh-vault close`)"),
-        None => println!("state:    CLOSED"),
+        None if mount.is_some() => output::field_status(
+            output::Level::Warning,
+            "state",
+            "MOUNTED without a session (run `ssh-vault close`)",
+        ),
+        None => output::field_status(output::Level::Locked, "state", "CLOSED"),
     }
-    println!(
-        "vault:    {}",
+    output::field(
+        "vault",
         match &mount {
-            Some(m) => format!("mounted at {}", m.mountpoint.as_deref().unwrap_or(Path::new("?")).display()),
+            Some(m) => format!(
+                "mounted at {}",
+                m.mountpoint.as_deref().unwrap_or(Path::new("?")).display()
+            ),
             None => "not mounted".into(),
-        }
+        },
     );
     if st.as_ref().is_some_and(|s| s.agent_pid.is_some()) {
-        println!("socket:   {} ({})", p.sock.display(), if agent::socket_is_live(p) { "listening" } else { "absent" });
+        let live = agent::socket_is_live(p);
+        output::field(
+            "socket",
+            format!(
+                "{} ({} {})",
+                p.sock.display(),
+                if live { "✅" } else { "⚠️" },
+                if live { "listening" } else { "absent" }
+            ),
+        );
     }
     Ok(())
 }
