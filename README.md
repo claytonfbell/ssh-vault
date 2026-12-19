@@ -108,6 +108,8 @@ Anything running as you can overwrite a binary in `~/.cargo/bin` or a user-writa
 `/usr/local/bin`. A replaced binary could skip the confirmation prompt, so install a root-owned
 copy:
 
+From OpenCode, use `/install` to display the command for you to run in your terminal.
+
 ```bash
 cargo build --release
 sudo install -m 755 -o root -g wheel target/release/ssh-vault /usr/local/bin/ssh-vault
