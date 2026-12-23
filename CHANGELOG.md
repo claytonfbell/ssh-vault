@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `close` no longer hangs when an ssh-agent socket (such as a stale or unresponsive one under `~/.ssh/agent`) never answers; each agent is given 3 seconds before it is skipped.
+
 ## [0.3.1] - 2026-12-19
 
 ### Changed

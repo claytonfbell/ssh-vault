@@ -206,13 +206,9 @@ fn evict_keys(p: &Paths) -> usize {
     }
     let mut removed = 0;
     for sock in agent_sockets(p) {
-        if let Ok(o) = command(SSH_ADD, p)
-            .env("SSH_AUTH_SOCK", &sock)
-            .arg("-d")
-            .args(&pubs)
-            .stdin(Stdio::null())
-            .output()
-        {
+        let mut c = command(SSH_ADD, p);
+        c.env("SSH_AUTH_SOCK", &sock).arg("-d").args(&pubs);
+        if let Some(o) = output_timeout(&mut c, Duration::from_secs(3)) {
             removed += String::from_utf8_lossy(&o.stdout)
                 .lines()
                 .chain(String::from_utf8_lossy(&o.stderr).lines())
