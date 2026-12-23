@@ -1,6 +1,6 @@
 [package]
 name = "ssh-vault"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 description = "Keep ~/.ssh in an encrypted disk image that is only open for a short, explicit window"
 license = "MIT"
